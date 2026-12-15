@@ -158,7 +158,7 @@ final class Agent {
     var sortedChats: [Chat] { chats.sorted { $0.updatedAt > $1.updatedAt } }
 
     var lastMessage: Message? {
-        sortedChats.first?.sortedMessages.last
+        sortedChats.first?.sortedMessages.last { $0.role != .system }
     }
 
     /// Spend in the current calendar month, summed from stored message costs.
@@ -191,8 +191,10 @@ final class Chat {
     var sortedMessages: [Message] { messages.sorted { $0.createdAt < $1.createdAt } }
 
     /// Real usage from the latest answer, plus a rough estimate (≈ 4 characters per token) for anything newer.
+    /// Counts from the latest summary on, since older messages are no longer sent.
     var estimatedTokens: Int {
-        let sorted = sortedMessages
+        var sorted = sortedMessages
+        if let summary = sorted.lastIndex(where: { $0.role == .system }) { sorted = Array(sorted[summary...]) }
         guard let lastIndex = sorted.lastIndex(where: { $0.contextTokens > 0 }) else {
             return sorted.reduce(0) { $0 + $1.text.count } / 4
         }

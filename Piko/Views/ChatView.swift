@@ -25,6 +25,8 @@ struct ChatView: View {
     @State private var dictation = Dictation()
     /// What was in the composer before dictation started; the transcript is appended to it.
     @State private var draftBeforeDictation = ""
+    /// Chat whose summary offer the user closed (comes back once the chat gets fuller still).
+    @State private var summaryOfferDismissed: (chat: UUID, percent: Int)?
 
     /// Entrance for cards and rows: fade + small rise; with Reduce Motion only the fade.
     private var slideIn: AnyTransition { reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)) }
@@ -280,8 +282,24 @@ struct ChatView: View {
 
     private var contextFraction: Double {
         guard let chat = currentChat else { return 0 }
-        let used = chat.estimatedTokens
-        return min(1, Double(used) / Double(ModelCatalog.contextWindow(for: agent.modelID)))
+        return AgentRuntime.contextFraction(of: chat, agent: agent)
+    }
+
+    private var canSummarize: Bool {
+        guard let chat = currentChat, !busy else { return false }
+        return AgentRuntime.canSummarize(chat, agent: agent) && messages.last?.role != .system
+    }
+
+    /// From 80 % on, until closed; closed, it returns 10 points later.
+    private var showSummaryOffer: Bool {
+        guard canSummarize, contextFraction >= AgentRuntime.summaryThreshold, let chat = currentChat else { return false }
+        if let dismissed = summaryOfferDismissed, dismissed.chat == chat.id, contextPercent < dismissed.percent + 10 { return false }
+        return runtime.errors[agent.id] == nil && runtime.approvals[agent.id] == nil
+    }
+
+    private func summarizeChat() {
+        guard let chat = currentChat else { return }
+        runtime.summarize(agent: agent, chat: chat, context: context)
     }
 
     private var contextPercent: Int { Int((contextFraction * 100).rounded()) }
@@ -297,7 +315,8 @@ struct ChatView: View {
                 .fill(Color.white.opacity(0.12))
                 .frame(width: 38, height: 6)
                 .overlay(alignment: .leading) {
-                    Capsule().fill(Theme.thinking).frame(width: max(3, 38 * CGFloat(contextPercent) / 100), height: 6)
+                    Capsule().fill(contextFraction >= AgentRuntime.summaryThreshold ? Theme.waiting : Theme.thinking)
+                        .frame(width: max(3, 38 * CGFloat(contextPercent) / 100), height: 6)
                 }
             Text(contextLabel)
                 .fontWeight(.semibold)
@@ -310,7 +329,11 @@ struct ChatView: View {
         .padding(.horizontal, 12)
         .frame(height: 36)
         .glassEffect(.regular, in: .capsule)
-        .help("Kontext: wie voll das Gedächtnis dieses Chats ist (\(contextLabel))")
+        .help("Kontext: wie voll das Gedächtnis dieses Chats ist (\(contextLabel)). Rechtsklick zum Zusammenfassen.")
+        .contextMenu {
+            Button("Chat jetzt zusammenfassen", systemImage: "text.append", action: summarizeChat)
+                .disabled(!canSummarize)
+        }
     }
 
     /// Claude (Abo) has no per-answer cost: the header shows the subscription limits instead of the budget.
@@ -482,6 +505,10 @@ struct ChatView: View {
                 errorBanner(error)
                     .transition(slideIn)
             }
+            if showSummaryOffer {
+                summaryOffer
+                    .transition(slideIn)
+            }
             if dictation.isListening, !draft.isEmpty {
                 // What was understood so far, while the waves replace the text field.
                 Text(draft)
@@ -588,6 +615,7 @@ struct ChatView: View {
         .padding(.top, 10)
         .padding(.bottom, 18)
         .animation(.spring(duration: 0.3, bounce: 0), value: runtime.errors[agent.id])
+        .animation(.spring(duration: 0.3, bounce: 0), value: showSummaryOffer)
         .animation(.spring(duration: 0.3, bounce: 0), value: runtime.approvals[agent.id]?.id)
         .animation(.spring(duration: 0.3, bounce: 0), value: attachments)
         .animation(.spring(duration: 0.3, bounce: 0), value: images)
@@ -773,6 +801,35 @@ struct ChatView: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.error.opacity(0.3)))
     }
 
+    private var summaryOffer: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "text.append")
+                .foregroundStyle(Theme.waiting)
+            Text("Dieser Chat ist zu \(contextPercent) % voll. Eine Zusammenfassung macht Platz und jede weitere Antwort günstiger – der Verlauf bleibt sichtbar.")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Zusammenfassen", action: summarizeChat)
+                .buttonStyle(.plain)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Theme.accentSoft)
+            Button {
+                if let chat = currentChat { summaryOfferDismissed = (chat.id, contextPercent) }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.muted)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Hinweis schließen")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.waiting.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.waiting.opacity(0.25)))
+    }
+
     /// Dictation: tap to talk, tap again (or pause 2.5 s) to stop. Pulses with the voice level.
     private var micButton: some View {
         let on = dictation.isListening
@@ -920,9 +977,53 @@ struct MessageRow: View {
                         .transition(.opacity)
                 }
             }
+        case .system:
+            summaryRow
         default:
             assistantRow
         }
+    }
+
+    /// A summary: a divider line; older messages above it are no longer sent. Click to read it.
+    private var summaryRow: some View {
+        VStack(spacing: 10) {
+            Button {
+                withAnimation(.spring(duration: 0.3, bounce: 0)) { showDetail.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
+                    HStack(spacing: 6) {
+                        Image(systemName: "text.append")
+                            .foregroundStyle(agent.color)
+                        Text("Chat zusammengefasst")
+                            .foregroundStyle(Theme.secondary)
+                        if let meta {
+                            Text("· " + meta)
+                                .foregroundStyle(Theme.faint)
+                        }
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Theme.faint)
+                            .rotationEffect(.degrees(showDetail ? 90 : 0))
+                    }
+                    .font(.system(size: 12))
+                    .lineLimit(1)
+                    .fixedSize()
+                    Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(String(localized: "Ältere Nachrichten oben zählen nicht mehr zum Kontext. Klicken, um die Zusammenfassung zu lesen."))
+            if showDetail {
+                MarkdownText(text: message.text)
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.04)))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+                    .transition(.opacity)
+            }
+        }
+        .padding(.vertical, 4)
     }
 
     private var userBubble: some View {

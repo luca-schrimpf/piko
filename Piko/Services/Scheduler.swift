@@ -78,21 +78,26 @@ final class Scheduler {
             chat.agent = agent
             return chat
         }()
-        let started = Date.now
-        let message = Message(role: .user, text: "**Automation „\(schedule.title)“:** \(schedule.prompt)")
-        context.insert(message)
-        message.chat = chat
-        chat.updatedAt = started
-        schedule.lastRunAt = started
-        schedule.reschedule(from: started)
-        try? context.save()
-
-        guard let task = runtime.respond(agent: agent, chat: chat, context: context) else {
-            finish(schedule, agent: agent, text: runtime.errors[agent.id]?.message ?? String(localized: "\(agent.name) ist gerade beschäftigt."), failed: true)
-            return
-        }
         running.insert(schedule.id)
         Task { @MainActor in
+            // An automation's chat grows with every run: condense it before it gets expensive.
+            if AgentRuntime.needsSummary(chat, agent: agent), let summary = runtime.summarize(agent: agent, chat: chat, context: context) {
+                await summary.value
+            }
+            let started = Date.now
+            let message = Message(role: .user, text: "**Automation „\(schedule.title)“:** \(schedule.prompt)")
+            context.insert(message)
+            message.chat = chat
+            chat.updatedAt = started
+            schedule.lastRunAt = started
+            schedule.reschedule(from: started)
+            try? context.save()
+
+            guard let task = runtime.respond(agent: agent, chat: chat, context: context) else {
+                running.remove(schedule.id)
+                finish(schedule, agent: agent, text: runtime.errors[agent.id]?.message ?? String(localized: "\(agent.name) ist gerade beschäftigt."), failed: true)
+                return
+            }
             await task.value
             running.remove(schedule.id)
             if let error = runtime.errors[agent.id] {

@@ -220,8 +220,7 @@ final class AgentRuntime {
         let effort = agent.effort
         let webSearch = agent.webSearch
         let coder = agent.isCoder && provider == .claudeCode
-        let tools = coder ? [CodingTools.permissionSpec] + (agent.macAssistant ? MacTools.specs : [])
-            : AgentTools.specs + (agent.macAssistant ? MacTools.specs : []) + (agent.isMain ? Orchestrator.specs : [])
+        let tools = coder ? [CodingTools.permissionSpec] + (agent.macAssistant ? MacTools.specs : []) : Self.tools(for: agent)
         let coding = coder ? ClaudeCodeClient.CodingSession(
             project: agent.projectURL!, resume: chat.claudeSessionID.isEmpty ? nil : chat.claudeSessionID,
             newSessionID: UUID().uuidString.lowercased(), acceptEdits: agent.allowWrites,
@@ -612,6 +611,11 @@ final class AgentRuntime {
             chat.agent = target
             return chat
         }()
+        if Self.needsSummary(chat, agent: target) {
+            // Piko's task chat grows without the user looking: condense it before it gets expensive.
+            step[agent.id] = String(localized: "\(target.name) fasst den Auftrags-Chat zusammen")
+            try? await condense(agent: target, chat: chat, context: context, route: route)
+        }
         let message = Message(role: .user, text: "**Auftrag von \(agent.name):** \(task)")
         context.insert(message)
         message.chat = chat
@@ -636,6 +640,128 @@ final class AgentRuntime {
             throw ToolError(String(localized: "\(target.name) konnte nicht antworten: \((failure as? ClaudeAPIError)?.message ?? failure.localizedDescription)"))
         }
         return outcome.text.isEmpty ? "\(target.name) hat nichts geantwortet." : "Antwort von \(target.name):\n\n\(outcome.text)"
+    }
+
+    // MARK: Summaries
+
+    /// From this context fill on, Piko offers a summary (and does it on its own for automations and tasks from Piko).
+    static let summaryThreshold = 0.8
+    static let summaryPrefix = "[Zusammenfassung des bisherigen Gesprächs – ältere Nachrichten sind ausgeblendet]\n\n"
+    static let summaryInstruction = """
+    [Anweisung von Piko, nicht vom Nutzer] Dieser Chat wird zu lang. Fasse das bisherige Gespräch so zusammen, \
+    dass du es danach allein mit dieser Zusammenfassung nahtlos fortsetzen kannst. Benutze keine Werkzeuge und antworte nur mit der Zusammenfassung.
+    Halte fest: worum es geht und was der Nutzer will; getroffene Entscheidungen und Vorlieben; wichtige Fakten, Zahlen, Namen, Pfade und Links; \
+    was du schon erledigt hast (z. B. angelegte Erinnerungen, gespeicherte Dateien) und was noch offen ist; die letzte Frage oder Bitte des Nutzers, falls unbeantwortet.
+    Schreib knapp in Stichpunkten, auf Deutsch, ohne Einleitung.
+    """
+
+    /// Coding agents keep their context in Claude Code, which condenses it on its own.
+    static func canSummarize(_ chat: Chat, agent: Agent) -> Bool {
+        !agent.isCoder && turns(for: chat).count >= 3
+    }
+
+    static func contextFraction(of chat: Chat, agent: Agent) -> Double {
+        min(1, Double(chat.estimatedTokens) / Double(ModelCatalog.contextWindow(for: agent.modelID)))
+    }
+
+    static func needsSummary(_ chat: Chat, agent: Agent) -> Bool {
+        canSummarize(chat, agent: agent) && contextFraction(of: chat, agent: agent) >= summaryThreshold
+    }
+
+    /// Condenses the chat into one summary message; later requests start from it. Runs like an answer (busy, stoppable).
+    @discardableResult
+    func summarize(agent: Agent, chat: Chat, context: ModelContext) -> Task<Void, Never>? {
+        let agentID = agent.id
+        guard !isBusy(agentID), Self.canSummarize(chat, agent: agent) else { return nil }
+        errors[agentID] = nil
+        let route: Route
+        switch prepare(agent: agent, text: "", context: context) {
+        case .success(let value): route = value
+        case .failure(let error):
+            fail(agentID, error)
+            return nil
+        }
+        set(.thinking, for: agentID)
+        startedAt[agentID] = .now
+        step[agentID] = String(localized: "Fasst den Chat zusammen")
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.startedAt[agentID] = nil
+                self.step[agentID] = nil
+                self.tasks[agentID] = nil
+            }
+            do {
+                try await self.condense(agent: agent, chat: chat, context: context, route: route)
+                self.set(nil, for: agentID)
+            } catch is CancellationError {
+                self.set(nil, for: agentID)
+            } catch {
+                self.fail(agentID, RuntimeError(message: String(localized: "Zusammenfassen hat nicht geklappt: \((error as? ClaudeAPIError)?.message ?? error.localizedDescription)")))
+            }
+        }
+        tasks[agentID] = task
+        return task
+    }
+
+    /// One model call without tool rounds; stores the summary as a `.system` message with its cost.
+    private func condense(agent: Agent, chat: Chat, context: ModelContext, route: Route) async throws {
+        var turns = Self.turns(for: chat)
+        // Same model, system prompt and tools as the last answer, so the provider can reuse the cached history.
+        var modelID = route.modelID
+        if route.auto, let last = chat.sortedMessages.last(where: { $0.role == .assistant })?.modelID,
+           ModelCatalog.provider(for: last) == route.provider {
+            modelID = last
+        }
+        let provider = route.provider
+        let system = Self.systemPrompt(for: agent, context: context, viaClaudeCode: provider == .claudeCode)
+        let tools = provider == .claudeCode ? [] : Self.tools(for: agent)
+        if let last = turns.last, last.role == "user" {
+            turns[turns.count - 1] = ClaudeTurn(role: "user", text: last.text + "\n\n" + Self.summaryInstruction, images: last.images)
+        } else {
+            turns.append(ClaudeTurn(role: "user", text: Self.summaryInstruction))
+        }
+        let events = switch provider {
+        case .anthropic:
+            AnthropicClient.stream(apiKey: route.apiKey, model: modelID, system: system, messages: AnthropicClient.messages(from: turns),
+                                   effort: agent.effort, tools: tools, webSearch: agent.webSearch, container: nil)
+        case .openai:
+            OpenAIClient.stream(apiKey: route.apiKey, model: modelID, system: system, input: OpenAIClient.input(from: turns),
+                                effort: agent.effort, tools: tools, webSearch: agent.webSearch)
+        case .claudeCode:
+            ClaudeCodeClient.stream(model: modelID, system: system, turns: turns, agentName: agent.name, effort: agent.effort,
+                                    workspace: agent.workspace.root, webSearch: false, mcpConfig: nil, coding: nil)
+        }
+        var text = "", servedBy = modelID
+        var input = 0, cacheWrite = 0, cacheRead = 0
+        var end: TurnEnd?
+        for try await event in events {
+            try Task.checkCancellation()
+            switch event {
+            case let .started(model, inTokens, writeTokens, readTokens):
+                if let model { servedBy = model }
+                input = inTokens; cacheWrite = writeTokens; cacheRead = readTokens
+            case .text(let delta): text += delta
+            case .finished(let result): end = result
+            default: break
+            }
+        }
+        try Task.checkCancellation()
+        let summary = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !summary.isEmpty else { throw RuntimeError(message: String(localized: "Das Modell hat keine Zusammenfassung geliefert.")) }
+        if let finalInput = end?.inputTokens { input = finalInput }
+        let output = end?.outputTokens ?? summary.count / 4
+        let pricing = provider == .claudeCode ? ModelCatalog.model(for: modelID) : (ModelCatalog.model(for: servedBy) ?? ModelCatalog.model(for: modelID))
+        let message = Message(role: .system, text: summary, modelID: servedBy)
+        message.inputTokens = input + cacheWrite + cacheRead
+        message.outputTokens = output
+        message.costUSD = pricing?.cost(inputTokens: input, outputTokens: output, cacheWriteTokens: cacheWrite, cacheReadTokens: cacheRead) ?? 0
+        // Rough size of the fresh context: system prompt plus the summary (the next answer reports the real value).
+        message.contextTokens = (system.count + summary.count) / 4
+        context.insert(message)
+        message.chat = chat
+        chat.updatedAt = .now
+        try? context.save()
     }
 
     // MARK: Approvals
@@ -692,9 +818,16 @@ final class AgentRuntime {
 
     /// Text-only, append-only history: leading greetings are skipped and same-role neighbours merged,
     /// so every request repeats the previous one byte for byte (keeps the prompt cache warm).
+    /// After a summary (a `.system` message) only the summary and what came after it are sent.
     static func turns(for chat: Chat) -> [ClaudeTurn] {
         var turns: [ClaudeTurn] = []
-        for message in chat.sortedMessages {
+        let all = chat.sortedMessages
+        var start = all.startIndex
+        if let index = all.lastIndex(where: { $0.role == .system }) {
+            turns.append(ClaudeTurn(role: "user", text: Self.summaryPrefix + all[index].text))
+            start = index + 1
+        }
+        for message in all[start...] {
             let role: String
             switch message.role {
             case .user: role = "user"
@@ -712,6 +845,11 @@ final class AgentRuntime {
             }
         }
         return turns
+    }
+
+    /// Piko's own tools for a normal (non-coding) agent.
+    static func tools(for agent: Agent) -> [ToolSpec] {
+        AgentTools.specs + (agent.macAssistant ? MacTools.specs : []) + (agent.isMain ? Orchestrator.specs : [])
     }
 
     /// `viaClaudeCode`: "Claude (Abo)" gets Piko's tools through ToolBridge, named mcp__piko__<name>.
