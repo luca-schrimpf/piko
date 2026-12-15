@@ -4,8 +4,13 @@ import SwiftUI
 
 /// A borderless panel that can take keyboard input without activating Piko (like Spotlight).
 final class KeyPanel: NSPanel {
+    /// esc: the text field passes `cancelOperation` up to the window.
+    var onCancel: (() -> Void)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    override func cancelOperation(_ sender: Any?) {
+        if let onCancel { onCancel() } else { super.cancelOperation(sender) }
+    }
 }
 
 /// The quick window: a shortcut from anywhere, ask Piko, read the answer, done.
@@ -66,6 +71,7 @@ final class QuickWindow: NSObject, NSWindowDelegate {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.animationBehavior = .none
         panel.delegate = self
+        panel.onCancel = { [weak self] in self?.hide() }
         let root = QuickAskView(model: model, close: { [weak self] in self?.hide() }, openInWindow: { [weak self] chat in
             self?.hide()
             Self.openMain(agentID: chat.agent?.id, chatID: chat.id)
@@ -128,7 +134,6 @@ private struct QuickAskView: View {
         }
         .frame(width: QuickWindow.size.width, height: QuickWindow.size.height, alignment: .top)
         .onChange(of: model.focusToken, initial: true) { focused = true }
-        .onExitCommand(perform: close)
     }
 
     private var card: some View {
