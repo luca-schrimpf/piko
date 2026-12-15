@@ -86,6 +86,9 @@ struct AgentListView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 16)
+                .overlayPreferenceValue(GhostAnchorKey.self) { anchors in
+                    HandoffLayer(handoffs: runtime.handoffs, anchors: anchors)
+                }
             }
             .scrollIndicators(.never)
         }
@@ -171,6 +174,7 @@ struct AgentListView: View {
         } label: {
             AgentRow(agent: agent, presence: presence, selected: selectedAgentID == agent.id)
         }
+        .anchorPreference(key: GhostAnchorKey.self, value: .bounds) { [agent.id: GhostAnchor(bounds: $0, inset: agent.isMain ? 12 : 10)] }
         .buttonStyle(PressableStyle())
         .contextMenu {
             Button("Bearbeiten …", systemImage: "slider.horizontal.3") { editorTarget = .edit(agent) }
@@ -204,6 +208,88 @@ struct AgentListView: View {
         guard !name.isEmpty else { return }
         let folder = AgentFolder(name: name, sortIndex: (folders.map(\.sortIndex).max() ?? 0) + 1)
         context.insert(folder)
+    }
+}
+
+// MARK: - Handoffs
+
+/// Where each visible row's ghost sits, so a task can fly from one ghost to another.
+struct GhostAnchor {
+    let bounds: Anchor<CGRect>
+    /// Row padding before the 44 pt ghost frame.
+    let inset: CGFloat
+}
+
+struct GhostAnchorKey: PreferenceKey {
+    static let defaultValue: [UUID: GhostAnchor] = [:]
+    static func reduce(value: inout [UUID: GhostAnchor], nextValue: () -> [UUID: GhostAnchor]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// Draws the flights; rows that aren't visible (collapsed folder, search) simply get none.
+private struct HandoffLayer: View {
+    let handoffs: [AgentRuntime.Handoff]
+    let anchors: [UUID: GhostAnchor]
+
+    var body: some View {
+        GeometryReader { proxy in
+            ForEach(handoffs) { handoff in
+                if let from = anchors[handoff.from], let to = anchors[handoff.to] {
+                    HandoffFlight(handoff: handoff, from: center(from, proxy), to: center(to, proxy))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func center(_ anchor: GhostAnchor, _ proxy: GeometryProxy) -> CGPoint {
+        let rect = proxy[anchor.bounds]
+        return CGPoint(x: rect.minX + anchor.inset + 22, y: rect.midY)
+    }
+}
+
+/// A small ghost in the sender's colour arcs from one row to the other and lands with a soft ring.
+/// With Reduce Motion only the ring at the destination fades in and out.
+private struct HandoffFlight: View {
+    let handoff: AgentRuntime.Handoff
+    let from: CGPoint
+    let to: CGPoint
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            let elapsed = timeline.date.timeIntervalSince(handoff.start)
+            let t = min(1, max(0, elapsed / AgentRuntime.Handoff.duration))
+            let color = Color(hex: handoff.colorHex)
+            ZStack {
+                if !reduceMotion, t < 1 {
+                    let eased = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+                    GhostView(color: color, mood: handoff.returning ? .happy : .tool, size: 18, animated: false, face: handoff.face)
+                        .frame(width: 18, height: 20)
+                        .scaleEffect(0.6 + 0.4 * sin(.pi * t))
+                        .opacity(min(1, t * 6, (1 - t) * 6))
+                        .position(point(at: eased))
+                }
+                // Landing ring: starts as the ghost arrives.
+                let landing = reduceMotion ? min(1, elapsed / 0.8) : (elapsed - AgentRuntime.Handoff.duration * 0.8) / 0.5
+                if landing > 0, landing < 1 {
+                    Circle()
+                        .strokeBorder(color.opacity(0.7 * (1 - landing)), lineWidth: 2)
+                        .frame(width: 30, height: 30)
+                        .scaleEffect(reduceMotion ? 1.2 : 0.8 + 0.7 * landing)
+                        .position(to)
+                }
+            }
+        }
+    }
+
+    /// A gentle arc that bows out to the right of the list, so it never hides the names.
+    private func point(at t: Double) -> CGPoint {
+        let control = CGPoint(x: max(from.x, to.x) + 40 + abs(to.y - from.y) * 0.15, y: (from.y + to.y) / 2)
+        let u = 1 - t
+        return CGPoint(x: u * u * from.x + 2 * u * t * control.x + t * t * to.x,
+                       y: u * u * from.y + 2 * u * t * control.y + t * t * to.y)
     }
 }
 

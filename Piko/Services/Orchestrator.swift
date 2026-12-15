@@ -12,6 +12,15 @@ enum Orchestrator {
                  properties: ["agent": ["type": "string", "description": "Name des Agenten"],
                               "task": ["type": "string", "description": "Vollständiger Auftrag"]],
                  needsApproval: false),
+        ToolSpec(name: "ask_agents",
+                 description: "Gibt mehreren Agenten gleichzeitig je einen eigenen Auftrag und liefert alle Antworten zusammen zurück. Nimm das statt mehrerer ask_agent, wenn die Teilaufgaben unabhängig voneinander sind – das geht deutlich schneller. Jeder Agent nur einmal; keiner sieht dieses Gespräch oder die anderen Aufträge.",
+                 properties: ["tasks": ["type": "array", "description": "Ein Eintrag pro Agent",
+                                        "items": ["type": "object",
+                                                  "properties": ["agent": ["type": "string", "description": "Name des Agenten"],
+                                                                 "task": ["type": "string", "description": "Vollständiger Auftrag"]],
+                                                  "required": ["agent", "task"],
+                                                  "additionalProperties": false]]],
+                 needsApproval: false),
         ToolSpec(name: "find_folder",
                  description: "Sucht auf dem Mac nach Ordnern, deren Name den Suchbegriff enthält (Schreibtisch, Dokumente, Projekte …). Code-Projekte stehen vorne. Für create_agent mit project_path.",
                  properties: ["name": ["type": "string", "description": "Teil des Ordnernamens, z. B. „vibedrive“"]],
@@ -41,6 +50,9 @@ enum Orchestrator {
         case "ask_agent":
             let task = (args["task"] as? String ?? "").replacingOccurrences(of: "\n", with: " ")
             return ("paperplane", String(localized: "Fragt \(args["agent"] as? String ?? "?"): \(task.count > 90 ? String(task.prefix(90)) + " …" : task)"))
+        case "ask_agents":
+            let names = (args["tasks"] as? [[String: Any]] ?? []).compactMap { $0["agent"] as? String }
+            return ("person.3.sequence", String(localized: "Fragt gleichzeitig: \(ListFormatter.localizedString(byJoining: names))"))
         case "find_folder":
             return ("folder.badge.questionmark", String(localized: "Sucht den Ordner „\(args["name"] as? String ?? "?")“"))
         case "create_agent":

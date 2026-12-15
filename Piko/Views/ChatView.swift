@@ -413,11 +413,13 @@ struct ChatView: View {
 
     /// While the agent (or a helper it handed the task to) works: who, what right now, and for how long.
     private var workingIndicator: some View {
-        let helper = runtime.helper(of: agent.id).flatMap { id in allAgents.first { $0.id == id } }
+        let helpers = runtime.helpers(of: agent.id).compactMap { id in allAgents.first { $0.id == id } }
+        let helper = helpers.first
         let actor = helper ?? agent
         let mood = runtime.activity[actor.id] ?? .thinking
         let what: String = {
             if runtime.approvals[agent.id] != nil { return String(localized: "wartet auf deine Freigabe") }
+            if helpers.count > 1 { return String(localized: "arbeiten gleichzeitig an ihren Aufträgen …") }
             if let step = runtime.step[actor.id], mood == .tool || helper != nil { return step }
             switch mood {
             case .writing: return holdingBack ? String(localized: "formuliert die Antwort …") : String(localized: "schreibt …")
@@ -426,10 +428,18 @@ struct ChatView: View {
             }
         }()
         return HStack(spacing: 12) {
-            GhostView(agent: actor, mood: mood, size: 30)
-                .frame(width: 30, height: 30)
+            HStack(spacing: -10) {
+                ForEach(helpers.isEmpty ? [agent] : Array(helpers.prefix(3))) { ghost in
+                    GhostView(agent: ghost, mood: runtime.activity[ghost.id] ?? .thinking, size: 30)
+                        .frame(width: 30, height: 30)
+                }
+            }
             VStack(alignment: .leading, spacing: 2) {
-                if let helper {
+                if helpers.count > 1 {
+                    Text("\(ListFormatter.localizedString(byJoining: helpers.map(\.name))) arbeiten für \(agent.name)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                } else if let helper {
                     Text("\(helper.name) arbeitet für \(agent.name)")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text)

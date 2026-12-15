@@ -12,6 +12,10 @@ final class AgentRuntime {
     var errors: [UUID: RuntimeError] = [:]
     /// A tool call waiting for the user's OK, keyed by the agent whose chat started the run.
     var approvals: [UUID: Approval] = [:]
+    /// Further approvals for the same owner (helpers working in parallel), shown one after another.
+    private var queuedApprovals: [UUID: [Approval]] = [:]
+    /// Tasks flying between agents right now (drawn as a small ghost in the agent list).
+    private(set) var handoffs: [Handoff] = []
     private var tasks: [UUID: Task<Void, Never>] = [:]
     /// Agents currently working on a task from Piko → the agent that asked.
     private var delegatedBy: [UUID: UUID] = [:]
@@ -31,6 +35,27 @@ final class AgentRuntime {
     }
 
     enum Decision { case allow, always, deny }
+
+    /// A task travelling from one agent to another (`returning`: the answer flying back).
+    struct Handoff: Identifiable {
+        let id = UUID()
+        let from: UUID
+        let to: UUID
+        let colorHex: String
+        let face: GhostFace
+        let returning: Bool
+        let start = Date.now
+        static let duration = 0.9
+    }
+
+    private func fly(from: Agent, to: Agent, returning: Bool) {
+        let handoff = Handoff(from: from.id, to: to.id, colorHex: from.colorHex, face: from.face, returning: returning)
+        handoffs.append(handoff)
+        Task {
+            try? await Task.sleep(for: .seconds(Handoff.duration + 0.5))
+            handoffs.removeAll { $0.id == handoff.id }
+        }
+    }
 
     struct Approval: Identifiable {
         let id = UUID()
@@ -73,17 +98,28 @@ final class AgentRuntime {
 
     /// The helper currently working on a task this agent handed over (Piko → coding agent).
     func helper(of ownerID: UUID) -> UUID? {
-        delegatedBy.first { $0.value == ownerID }?.key
+        helpers(of: ownerID).first
+    }
+
+    /// All helpers working for this agent at once (ask_agents), in a stable order.
+    func helpers(of ownerID: UUID) -> [UUID] {
+        delegatedBy.filter { $0.value == ownerID }.map(\.key).sorted { (startedAt[$0] ?? .distantPast, $0.uuidString) < (startedAt[$1] ?? .distantPast, $1.uuidString) }
     }
 
     func stop(_ agentID: UUID) {
         let owner = delegatedBy[agentID] ?? agentID
+        for queued in queuedApprovals.removeValue(forKey: owner) ?? [] { queued.resume(.deny) }
         decide(owner, .deny)
         tasks[owner]?.cancel()
     }
 
     func decide(_ ownerID: UUID, _ decision: Decision) {
         guard let approval = approvals.removeValue(forKey: ownerID) else { return }
+        // The next helper's request (if any) takes the card's place.
+        if var queue = queuedApprovals[ownerID], !queue.isEmpty {
+            approvals[ownerID] = queue.removeFirst()
+            queuedApprovals[ownerID] = queue.isEmpty ? nil : queue
+        }
         approval.resume(decision)
     }
 
@@ -532,13 +568,49 @@ final class AgentRuntime {
             let name = (args["agent"] as? String ?? "").trimmingCharacters(in: .whitespaces)
             let task = (args["task"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !task.isEmpty else { throw ToolError(String(localized: "Leerer Auftrag.")) }
-            guard let target = others.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame })
-                    ?? others.first(where: { $0.name.localizedCaseInsensitiveContains(name) && !name.isEmpty }) else {
+            guard let target = Self.find(name, in: others) else {
                 let names = others.map(\.name).joined(separator: ", ")
                 throw ToolError("Keinen Agenten „\(name)“ gefunden. Vorhanden: \(names.isEmpty ? "keine" : names).")
             }
             row.icon = "ghost:\(target.colorHex)"
             return try await delegate(task, to: target, from: agent, context: context, owner: owner)
+
+        case "ask_agents":
+            let entries = (args["tasks"] as? [[String: Any]] ?? []).map {
+                (name: ($0["agent"] as? String ?? "").trimmingCharacters(in: .whitespaces),
+                 task: ($0["task"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+            }.filter { !$0.task.isEmpty }
+            guard !entries.isEmpty else { throw ToolError(String(localized: "Keine Aufträge.")) }
+            var jobs: [(target: Agent, task: String)] = []
+            for entry in entries {
+                guard let target = Self.find(entry.name, in: others) else {
+                    let names = others.map(\.name).joined(separator: ", ")
+                    throw ToolError("Keinen Agenten „\(entry.name)“ gefunden. Vorhanden: \(names.isEmpty ? "keine" : names).")
+                }
+                guard !jobs.contains(where: { $0.target.id == target.id }) else {
+                    throw ToolError("\(target.name) steht zweimal in der Liste. Fasse seine Aufträge zu einem zusammen.")
+                }
+                jobs.append((target, entry.task))
+            }
+            if let first = jobs.first { row.icon = "ghost:\(first.target.colorHex)" }
+            // All helpers start at once; each answer (or its problem) comes back in the order asked.
+            var answers = [String](repeating: "", count: jobs.count)
+            await withTaskGroup(of: (Int, String).self) { group in
+                for (index, job) in jobs.enumerated() {
+                    group.addTask { @MainActor in
+                        do {
+                            return (index, try await self.delegate(job.task, to: job.target, from: agent, context: context, owner: owner))
+                        } catch is CancellationError {
+                            return (index, "\(job.target.name): abgebrochen.")
+                        } catch {
+                            return (index, "\(job.target.name): \(error.localizedDescription)")
+                        }
+                    }
+                }
+                for await (index, answer) in group { answers[index] = answer }
+            }
+            try Task.checkCancellation()
+            return answers.joined(separator: "\n\n---\n\n")
 
         case "find_folder":
             let query = args["name"] as? String ?? ""
@@ -595,6 +667,11 @@ final class AgentRuntime {
         }
     }
 
+    private static func find(_ name: String, in agents: [Agent]) -> Agent? {
+        agents.first { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+            ?? agents.first { $0.name.localizedCaseInsensitiveContains(name) && !name.isEmpty }
+    }
+
     /// Runs another agent on a task in its "Aufträge von Piko" chat and returns what it answered.
     private func delegate(_ task: String, to target: Agent, from agent: Agent, context: ModelContext, owner: UUID) async throws -> String {
         guard !isBusy(target.id) else { throw ToolError(String(localized: "\(target.name) ist gerade mit etwas anderem beschäftigt. Versuch es später.")) }
@@ -625,7 +702,9 @@ final class AgentRuntime {
         delegatedBy[target.id] = owner
         startedAt[target.id] = .now
         step[target.id] = nil
+        fly(from: agent, to: target, returning: false)
         defer {
+            if !Task.isCancelled { fly(from: target, to: agent, returning: true) }
             delegatedBy[target.id] = nil
             startedAt[target.id] = nil
             step[target.id] = nil
@@ -800,8 +879,13 @@ final class AgentRuntime {
         if owner != agent.id { set(.waiting, for: owner) }
         Notifier.post(title: String(localized: "\(agent.name) wartet auf dich"), body: request.title, agentID: owner, onlyInBackground: true)
         let decision = await withCheckedContinuation { continuation in
-            approvals[owner] = Approval(actor: agent, title: request.title, detail: request.detail, preview: request.preview,
-                                        canAlwaysAllow: request.canAlwaysAllow) { continuation.resume(returning: $0) }
+            let approval = Approval(actor: agent, title: request.title, detail: request.detail, preview: request.preview,
+                                    canAlwaysAllow: request.canAlwaysAllow) { continuation.resume(returning: $0) }
+            if approvals[owner] == nil {
+                approvals[owner] = approval
+            } else {
+                queuedApprovals[owner, default: []].append(approval)
+            }
         }
         set(.tool, for: agent.id)
         if owner != agent.id { set(.tool, for: owner) }
@@ -900,6 +984,7 @@ final class AgentRuntime {
             Du bist der Hauptagent und Dirigent. Einfache Fragen beantwortest du selbst. \
             Passt eine Aufgabe klar zur Rolle eines anderen Agenten, gib sie mit ask_agent weiter: \
             beschreibe den Auftrag vollständig (der Agent sieht dieses Gespräch nicht) und fasse seine Antwort danach für den Nutzer zusammen. \
+            Brauchst du mehrere Agenten für voneinander unabhängige Teilaufgaben, gib sie mit ask_agents allen gleichzeitig – das ist viel schneller als nacheinander. \
             Mit create_agent legst du einen neuen Agenten an – nur wenn der Nutzer das möchte oder eine wiederkehrende Aufgabe klar einen eigenen Agenten verdient; der Nutzer bestätigt das. \
             Für neue Agenten ist das Modell „auto“ meist richtig.
             Coding-Agenten: Soll ein Agent an einem Code-Projekt auf dem Mac arbeiten (z. B. ein Kundenprojekt), suche den Ordner mit find_folder \
