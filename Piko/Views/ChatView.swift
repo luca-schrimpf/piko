@@ -25,8 +25,8 @@ struct ChatView: View {
     @State private var dictation = Dictation()
     /// What was in the composer before dictation started; the transcript is appended to it.
     @State private var draftBeforeDictation = ""
-    /// Chat whose summary offer the user closed (comes back once the chat gets fuller still).
-    @State private var summaryOfferDismissed: (chat: UUID, percent: Int)?
+    /// Chat whose summary offer the user closed, and its size then (the offer comes back once it has grown by 50.000 tokens).
+    @State private var summaryOfferDismissed: (chat: UUID, tokens: Int)?
 
     /// Entrance for cards and rows: fade + small rise; with Reduce Motion only the fade.
     private var slideIn: AnyTransition { reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)) }
@@ -290,10 +290,10 @@ struct ChatView: View {
         return AgentRuntime.canSummarize(chat, agent: agent) && messages.last?.role != .system
     }
 
-    /// From 80 % on, until closed; closed, it returns 10 points later.
+    /// From 80 % or 150.000 tokens on, until closed; closed, it returns after 50.000 more tokens.
     private var showSummaryOffer: Bool {
-        guard canSummarize, contextFraction >= AgentRuntime.summaryThreshold, let chat = currentChat else { return false }
-        if let dismissed = summaryOfferDismissed, dismissed.chat == chat.id, contextPercent < dismissed.percent + 10 { return false }
+        guard canSummarize, let chat = currentChat, AgentRuntime.needsSummary(chat, agent: agent) else { return false }
+        if let dismissed = summaryOfferDismissed, dismissed.chat == chat.id, chat.estimatedTokens < dismissed.tokens + 50_000 { return false }
         return runtime.errors[agent.id] == nil && runtime.approvals[agent.id] == nil
     }
 
@@ -315,7 +315,7 @@ struct ChatView: View {
                 .fill(Color.white.opacity(0.12))
                 .frame(width: 38, height: 6)
                 .overlay(alignment: .leading) {
-                    Capsule().fill(contextFraction >= AgentRuntime.summaryThreshold ? Theme.waiting : Theme.thinking)
+                    Capsule().fill(currentChat.map { AgentRuntime.needsSummary($0, agent: agent) } == true ? Theme.waiting : Theme.thinking)
                         .frame(width: max(3, 38 * CGFloat(contextPercent) / 100), height: 6)
                 }
             Text(contextLabel)
@@ -801,11 +801,20 @@ struct ChatView: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.error.opacity(0.3)))
     }
 
+    private var summaryOfferText: String {
+        let rest = String(localized: "Eine Zusammenfassung macht jede weitere Antwort günstiger – der Verlauf bleibt sichtbar.")
+        if contextFraction >= AgentRuntime.summaryThreshold {
+            return String(localized: "Dieser Chat ist zu \(contextPercent) % voll.") + " " + rest
+        }
+        let thousands = (currentChat?.estimatedTokens ?? 0) / 1_000
+        return String(localized: "Dieser Chat ist schon rund \(thousands.formatted()).000 Tokens lang, und jede Antwort schickt ihn ganz mit.") + " " + rest
+    }
+
     private var summaryOffer: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: "text.append")
                 .foregroundStyle(Theme.waiting)
-            Text("Dieser Chat ist zu \(contextPercent) % voll. Eine Zusammenfassung macht Platz und jede weitere Antwort günstiger – der Verlauf bleibt sichtbar.")
+            Text(summaryOfferText)
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -815,7 +824,7 @@ struct ChatView: View {
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Theme.accentSoft)
             Button {
-                if let chat = currentChat { summaryOfferDismissed = (chat.id, contextPercent) }
+                if let chat = currentChat { summaryOfferDismissed = (chat.id, chat.estimatedTokens) }
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .bold))

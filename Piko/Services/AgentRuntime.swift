@@ -646,6 +646,8 @@ final class AgentRuntime {
 
     /// From this context fill on, Piko offers a summary (and does it on its own for automations and tasks from Piko).
     static let summaryThreshold = 0.8
+    /// …or from this many tokens, whatever the window: every answer resends the whole chat, so big chats get expensive long before they're full.
+    static let summaryTokenThreshold = 150_000
     static let summaryPrefix = "[Zusammenfassung des bisherigen Gesprächs – ältere Nachrichten sind ausgeblendet]\n\n"
     static let summaryInstruction = """
     [Anweisung von Piko, nicht vom Nutzer] Dieser Chat wird zu lang. Fasse das bisherige Gespräch so zusammen, \
@@ -665,7 +667,8 @@ final class AgentRuntime {
     }
 
     static func needsSummary(_ chat: Chat, agent: Agent) -> Bool {
-        canSummarize(chat, agent: agent) && contextFraction(of: chat, agent: agent) >= summaryThreshold
+        canSummarize(chat, agent: agent)
+            && (contextFraction(of: chat, agent: agent) >= summaryThreshold || chat.estimatedTokens >= summaryTokenThreshold)
     }
 
     /// Condenses the chat into one summary message; later requests start from it. Runs like an answer (busy, stoppable).
