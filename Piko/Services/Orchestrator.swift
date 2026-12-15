@@ -1,0 +1,52 @@
+import Foundation
+
+/// Tools only the main agent (Piko) gets: see the team, hand tasks to an agent, create a new one.
+enum Orchestrator {
+    static let specs: [ToolSpec] = [
+        ToolSpec(name: "list_agents",
+                 description: "Listet alle anderen Agenten mit Rolle, Modell und Status.",
+                 properties: [:],
+                 needsApproval: false),
+        ToolSpec(name: "ask_agent",
+                 description: "Gibt einem anderen Agenten einen Auftrag und liefert seine Antwort zurück. Der Agent sieht dieses Gespräch nicht – beschreibe den Auftrag vollständig mit allen nötigen Angaben.",
+                 properties: ["agent": ["type": "string", "description": "Name des Agenten"],
+                              "task": ["type": "string", "description": "Vollständiger Auftrag"]],
+                 needsApproval: false),
+        ToolSpec(name: "find_folder",
+                 description: "Sucht auf dem Mac nach Ordnern, deren Name den Suchbegriff enthält (Schreibtisch, Dokumente, Projekte …). Code-Projekte stehen vorne. Für create_agent mit project_path.",
+                 properties: ["name": ["type": "string", "description": "Teil des Ordnernamens, z. B. „vibedrive“"]],
+                 needsApproval: false),
+        ToolSpec(name: "create_agent",
+                 description: "Legt einen neuen Agenten an. Der Nutzer muss das bestätigen. Mit project_path wird es ein Coding-Agent, der wie Claude Code direkt in diesem Projektordner arbeitet (Dateien lesen und ändern, Befehle ausführen – Änderungen gibt der Nutzer frei).",
+                 properties: ["name": ["type": "string", "description": "Kurzer Name, z. B. „Fitness“ oder „Vibedrive-Coder“"],
+                              "role": ["type": "string", "description": "Rolle in wenigen Worten"],
+                              "instructions": ["type": "string", "description": "Anweisungen für den Agenten (Systemprompt), leer wenn keine"],
+                              "project_path": ["type": "string", "description": "Absoluter Pfad des Code-Projekts (von find_folder) für einen Coding-Agenten, sonst leer"],
+                              "model": ["type": "string", "enum": [ModelCatalog.autoID] + ModelCatalog.all.map(\.id),
+                                        "description": "„auto“ (empfohlen) oder eine Modell-ID"]],
+                 needsApproval: true),
+    ]
+
+    static func handles(_ name: String) -> Bool { specs.contains { $0.name == name } }
+
+    static func describe(_ agent: Agent) -> String {
+        "- \(agent.name): \(agent.role) (Modell: \(ModelCatalog.displayName(for: agent.modelID))\(agent.isCoder ? ", Coding-Agent für \(agent.projectDisplayPath)" : "")\(agent.folder.map { ", Ordner: \($0.name)" } ?? "")\(agent.status == .paused ? ", pausiert" : ""))"
+    }
+
+    static func summary(for call: ToolCall) -> (icon: String, text: String) {
+        let args = call.arguments ?? [:]
+        switch call.name {
+        case "list_agents":
+            return ("person.3", String(localized: "Schaut, welche Agenten es gibt"))
+        case "ask_agent":
+            let task = (args["task"] as? String ?? "").replacingOccurrences(of: "\n", with: " ")
+            return ("paperplane", String(localized: "Fragt \(args["agent"] as? String ?? "?"): \(task.count > 90 ? String(task.prefix(90)) + " …" : task)"))
+        case "find_folder":
+            return ("folder.badge.questionmark", String(localized: "Sucht den Ordner „\(args["name"] as? String ?? "?")“"))
+        case "create_agent":
+            return ("sparkles", String(localized: "Legt den Agenten „\(args["name"] as? String ?? "?")“ an"))
+        default:
+            return ("wrench.and.screwdriver", call.name)
+        }
+    }
+}

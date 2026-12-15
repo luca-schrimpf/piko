@@ -1,0 +1,305 @@
+import SwiftUI
+
+struct SettingsView: View {
+    var body: some View {
+        TabView {
+            APIKeysSettings()
+                .tabItem { Label("API-Keys", systemImage: "key") }
+            GeneralSettings()
+                .tabItem { Label("Allgemein", systemImage: "gearshape") }
+        }
+        .frame(width: 540, height: 540)
+    }
+}
+
+struct APIKeysSettings: View {
+    var body: some View {
+        Form {
+            ProviderKeySection(provider: .anthropic)
+            ProviderKeySection(provider: .openai)
+            ClaudeSubscriptionSection()
+            ElevenLabsKeySection()
+            Section {
+                Text("Keys liegen nur im macOS-Schlüsselbund und werden nur an den jeweiligen Anbieter geschickt.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// "Claude (Abo)": no key, Piko runs the local Claude Code with the user's own Claude login.
+struct ClaudeSubscriptionSection: View {
+    @State private var status: ClaudeCodeClient.LoginStatus?
+    @State private var checking = false
+    private let loginCommand = "claude auth login --claudeai"
+
+    var body: some View {
+        Section {
+            HStack(spacing: 10) {
+                ProviderLogo(provider: .claudeCode, size: 18)
+                Text("Claude (Abo)")
+                    .font(.headline)
+                Spacer()
+                statusLabel
+            }
+            if ClaudeCodeClient.isInstalled, status?.usesSubscription != true {
+                HStack {
+                    Text(loginCommand)
+                        .font(.system(.body, design: .monospaced))
+                        .textSelection(.enabled)
+                    Spacer()
+                    Button("Kopieren") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(loginCommand, forType: .string)
+                    }
+                }
+            }
+            HStack {
+                Button(checking ? "Prüfe …" : "Status prüfen") { Task { await check() } }
+                    .disabled(checking)
+                Spacer()
+                Link("Abo-Limits ansehen", destination: Provider.claudeCode.consoleURL)
+            }
+        } footer: {
+            Text(ClaudeCodeClient.isInstalled
+                 ? "Piko nutzt dafür das Claude Code auf deinem Mac und dessen Anmeldung – es braucht keinen API-Key. Melde Claude Code einmal im Terminal mit dem Befehl oben bei deinem Claude-Abo an. Antworten zählen dann auf dein 5-Stunden- und Wochenlimit. In diesem Modus können Agenten Dateien nur lesen, sich nichts merken und keine anderen Agenten fragen."
+                 : "Dafür muss Claude Code installiert sein (claude.com/claude-code). Danach meldest du es einmal mit deinem Claude-Abo an.")
+                .foregroundStyle(.secondary)
+        }
+        .task { await check() }
+    }
+
+    @ViewBuilder private var statusLabel: some View {
+        if !ClaudeCodeClient.isInstalled {
+            Text("Claude Code nicht gefunden").foregroundStyle(.orange)
+        } else if let status {
+            if status.usesSubscription {
+                Label("Mit Abo angemeldet", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            } else if status.loggedIn {
+                Text("Mit API-Key angemeldet, nicht mit Abo").foregroundStyle(.orange)
+            } else {
+                Text("Nicht angemeldet").foregroundStyle(.orange)
+            }
+        } else {
+            Text(checking ? "…" : "Unbekannt").foregroundStyle(.secondary)
+        }
+    }
+
+    private func check() async {
+        checking = true
+        status = await ClaudeCodeClient.loginStatus()
+        checking = false
+    }
+}
+
+struct ProviderKeySection: View {
+    let provider: Provider
+    @State private var stored: String?
+    @State private var input = ""
+    @State private var errorText: String?
+
+    var body: some View {
+        Section {
+            HStack(spacing: 10) {
+                ProviderLogo(provider: provider, size: 18)
+                Text(provider.displayName).font(.headline)
+                Spacer()
+                if let stored {
+                    Label("Hinterlegt · …\(stored.suffix(4))", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.ready)
+                        .font(.callout)
+                } else {
+                    Text("Nicht hinterlegt")
+                        .foregroundStyle(.secondary)
+                        .font(.callout)
+                }
+            }
+
+            SecureField(stored == nil ? "API-Key einfügen (\(provider.keyPlaceholder))" : "Neuen Key einfügen, um ihn zu ersetzen", text: $input)
+
+            HStack {
+                Link("Key bei \(provider.companyName) erstellen", destination: provider.consoleURL)
+                    .font(.callout)
+                Spacer()
+                if stored != nil {
+                    Button("Entfernen", role: .destructive) {
+                        KeychainStore.delete(account: provider.rawValue)
+                        stored = nil
+                    }
+                }
+                Button("Sichern") { save() }
+                    .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if let errorText {
+                Text(errorText).foregroundStyle(Theme.error).font(.callout)
+            }
+        }
+        .onAppear { stored = KeychainStore.read(account: provider.rawValue) }
+    }
+
+    private func save() {
+        let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try KeychainStore.save(key, account: provider.rawValue)
+            stored = key
+            input = ""
+            errorText = nil
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+}
+
+struct GeneralSettings: View {
+    @AppStorage("defaultModelID") private var defaultModelID = ModelCatalog.defaultModelID
+    @AppStorage("showMenuBar") private var showMenuBar = true
+    @AppStorage("notificationsEnabled") private var notificationsEnabled = true
+    @AppStorage("totalBudgetUSD") private var totalBudget = 0.0
+    @AppStorage("speechRate") private var speechRate = 1.0
+    @AppStorage(VoiceCatalog.defaultKey) private var defaultVoice = "system:"
+    @State private var launchAtLogin = LoginItem.isEnabled
+    @State private var loginError: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Piko in der Menüleiste zeigen", isOn: $showMenuBar)
+                Toggle("Mitteilungen (Automationen, Freigaben)", isOn: $notificationsEnabled)
+                Toggle("Bei Anmeldung starten", isOn: Binding {
+                    launchAtLogin
+                } set: { on in
+                    do {
+                        try LoginItem.set(on)
+                        loginError = nil
+                    } catch {
+                        loginError = "Ging nicht: \(error.localizedDescription)"
+                    }
+                    launchAtLogin = LoginItem.isEnabled
+                })
+                if let loginError {
+                    Text(loginError).font(.callout).foregroundStyle(.red)
+                }
+            } header: {
+                Text("Im Hintergrund")
+            } footer: {
+                Text("Mit Menüleiste läuft Piko weiter, wenn du das Fenster schließt – so laufen auch Automationen.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                TextField("Gesamtlimit pro Monat ($)", value: $totalBudget, format: .number.precision(.fractionLength(0...2)))
+            } header: {
+                Text("Budget")
+            } footer: {
+                Text("Für alle Agenten zusammen, 0 = kein Limit. Ab 80 % kommt eine Warnung, bei 100 % stoppt Piko neue Anfragen. Jeder Agent hat zusätzlich sein eigenes Budget im Editor.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                VoicePicker(selection: $defaultVoice)
+                Slider(value: $speechRate, in: 0.7...1.4, step: 0.1) {
+                    Text("Vorlese-Tempo")
+                }
+            } header: {
+                Text("Sprache")
+            } footer: {
+                Text("Standardstimme für alle Agenten – im Agent-Editor kannst du jedem eine eigene Stimme geben und das automatische Vorlesen einschalten. Gratis und natürlicher: in Systemeinstellungen → Bedienungshilfen → Gesprochene Inhalte → Systemstimme → Stimmen verwalten eine deutsche Premium-Stimme (z. B. Anna oder Petra) laden. Diktieren mit dem Mikrofon im Eingabefeld (⇧⌘D).")
+                    .foregroundStyle(.secondary)
+            }
+            Section("Neue Agenten") {
+                Picker("Standardmodell", selection: $defaultModelID) {
+                    Text("Auto").tag(ModelCatalog.autoID)
+                    ForEach(ModelCatalog.all) { model in
+                        Text(ModelCatalog.displayName(for: model.id)).tag(model.id)
+                    }
+                }
+            }
+            Section("Preise (Claude, pro 1 Mio. Tokens)") {
+                ForEach(ModelCatalog.all.filter { $0.provider == .anthropic }) { model in
+                    HStack {
+                        Text(model.name)
+                        Spacer()
+                        Text("\(price(model.inputPerMTok)) $ ein · \(price(model.outputPerMTok)) $ aus")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func price(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...2)))
+    }
+}
+
+/// Optional ElevenLabs key for very natural voices (free plan: about 10 minutes a month).
+struct ElevenLabsKeySection: View {
+    @State private var stored: String?
+    @State private var input = ""
+    @State private var errorText: String?
+    private var catalog: VoiceCatalog { VoiceCatalog.shared }
+
+    var body: some View {
+        Section {
+            HStack(spacing: 10) {
+                Image(systemName: "waveform")
+                    .frame(width: 18, height: 18)
+                Text("ElevenLabs (Stimmen)").font(.headline)
+                Spacer()
+                if let stored {
+                    Label("Hinterlegt · …\(stored.suffix(4))", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.ready)
+                        .font(.callout)
+                } else {
+                    Text("Optional")
+                        .foregroundStyle(.secondary)
+                        .font(.callout)
+                }
+            }
+            SecureField(stored == nil ? "API-Key einfügen (sk_…)" : "Neuen Key einfügen, um ihn zu ersetzen", text: $input)
+            HStack {
+                Link("Key bei ElevenLabs erstellen", destination: URL(string: "https://elevenlabs.io/app/settings/api-keys")!)
+                    .font(.callout)
+                Spacer()
+                if stored != nil {
+                    Button("Entfernen", role: .destructive) {
+                        KeychainStore.delete(account: VoiceCatalog.elevenAccount)
+                        stored = nil
+                        Task { await catalog.loadElevenVoices() }
+                    }
+                }
+                Button("Sichern") { save() }
+                    .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            if let errorText {
+                Text(errorText).foregroundStyle(Theme.error).font(.callout)
+            } else if stored != nil, let problem = catalog.elevenProblem {
+                Text(problem).foregroundStyle(Theme.error).font(.callout)
+            } else if stored != nil {
+                Text("\(catalog.elevenVoices.count) Stimmen geladen")
+                    .foregroundStyle(.secondary)
+                    .font(.callout)
+            }
+        } footer: {
+            Text("Sehr natürliche Stimmen. Im Gratis-Plan reichen die Credits für etwa 10 Minuten Vorlesen im Monat. Beim Key reichen die Rechte „Text to Speech“ und „Voices: Read“.")
+                .foregroundStyle(.secondary)
+        }
+        .onAppear { stored = KeychainStore.read(account: VoiceCatalog.elevenAccount) }
+    }
+
+    private func save() {
+        let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try KeychainStore.save(key, account: VoiceCatalog.elevenAccount)
+            stored = key
+            input = ""
+            errorText = nil
+            Task { await catalog.loadElevenVoices() }
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+}
