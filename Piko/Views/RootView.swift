@@ -29,6 +29,7 @@ enum AppSection: String, CaseIterable, Identifiable {
 
 struct RootView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.openWindow) private var openWindow
     @Query(sort: \Agent.sortIndex) private var agents: [Agent]
     @State private var section: AppSection = .chats
     @State private var selectedAgentID: UUID?
@@ -105,6 +106,7 @@ struct RootView: View {
                 UserDefaults.standard.set(true, forKey: "mainHelperTraits")
             }
             if selectedAgentID == nil { selectedAgentID = main?.id }
+            AppRouter.shared.openMainWindow = { [openWindow] in openWindow(id: "main") }
             applyRoute()
         }
         // Notifications and the menu bar can ask to show a specific agent.

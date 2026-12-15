@@ -7,6 +7,8 @@ struct SettingsView: View {
                 .tabItem { Label("API-Keys", systemImage: "key") }
             GeneralSettings()
                 .tabItem { Label("Allgemein", systemImage: "gearshape") }
+            ShortcutSettings()
+                .tabItem { Label("Tastenkürzel", systemImage: "keyboard") }
         }
         .frame(width: 540, height: 540)
     }
@@ -232,6 +234,73 @@ struct GeneralSettings: View {
 
     private func price(_ value: Double) -> String {
         value.formatted(.number.precision(.fractionLength(0...2)))
+    }
+}
+
+/// Global shortcuts: quick window and hold-to-talk dictation into any text field.
+struct ShortcutSettings: View {
+    @AppStorage(QuickShortcut.storageKey) private var quick = QuickShortcut.standard
+    @AppStorage(DictationShortcut.storageKey) private var dictation = DictationShortcut.standard
+    @State private var trusted = TextInserter.isTrusted
+    @State private var conflicts: Set<String> = []
+    private let poll = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Schnellfenster öffnen", selection: $quick) {
+                    ForEach(QuickShortcut.allCases) { Text($0.label).tag($0) }
+                }
+            } header: {
+                Text("Schnellfenster")
+            } footer: {
+                Text("Von überall eine Frage an Piko stellen, ohne das Hauptfenster zu öffnen. esc schließt es, ⌘↩ öffnet den Chat im Fenster.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                Picker("Gedrückt halten zum Diktieren", selection: $dictation) {
+                    ForEach(DictationShortcut.allCases) { Text($0.label).tag($0) }
+                }
+                if dictation == .commandD {
+                    Text("⌘D fehlt dann in allen anderen Apps (z. B. Duplizieren im Finder, „Nicht sichern“ in Dialogen).")
+                        .font(.callout)
+                        .foregroundStyle(Theme.waiting)
+                }
+                LabeledContent("Bedienungshilfen") {
+                    if trusted {
+                        Label("Erlaubt", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(Theme.ready)
+                    } else {
+                        Button("Erlauben …") {
+                            TextInserter.requestTrust()
+                            TextInserter.openAccessibilitySettings()
+                        }
+                    }
+                }
+            } header: {
+                Text("Diktieren in jedes Eingabefeld")
+            } footer: {
+                Text("Halte das Kürzel, sprich und lass los: Piko fügt den Text in das Feld ein, in dem du gerade schreibst – in jeder App. Kurz tippen statt halten diktiert freihändig, bis du nochmal tippst. Zum Einfügen braucht Piko das Recht „Bedienungshilfen“; ohne landet der Text in der Zwischenablage.")
+                    .foregroundStyle(.secondary)
+            }
+            if !conflicts.isEmpty {
+                Section {
+                    Text("\(conflicts.sorted().joined(separator: ", ")) benutzt schon eine andere App. Wähl ein anderes Kürzel.")
+                        .foregroundStyle(Theme.error)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onChange(of: quick) { apply() }
+        .onChange(of: dictation) { apply() }
+        .onAppear { conflicts = QuickAccess.shared?.conflicts ?? [] }
+        // The permission is granted in System Settings: notice it without a restart.
+        .onReceive(poll) { _ in trusted = TextInserter.isTrusted }
+    }
+
+    private func apply() {
+        QuickAccess.shared?.applyShortcuts()
+        conflicts = QuickAccess.shared?.conflicts ?? []
     }
 }
 

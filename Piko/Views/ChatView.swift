@@ -1197,7 +1197,7 @@ extension MessageRow {
 }
 
 /// Live voice waves while dictating: the newest level on the right, older ones drift left.
-private struct VoiceWaves: View {
+struct VoiceWaves: View {
     let levels: [Double]
     let color: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

@@ -13,6 +13,8 @@ final class AppRouter {
     var openAgentID: UUID?
     var openSection: AppSection?
     var openChatID: UUID?
+    /// SwiftUI's openWindow for the main window, for AppKit code (quick window) when it was closed.
+    @ObservationIgnored var openMainWindow: (() -> Void)?
 }
 
 /// Runs due automations every 30 seconds while Piko is running (also with the window closed, from the menu bar).

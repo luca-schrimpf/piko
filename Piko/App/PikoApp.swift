@@ -20,6 +20,7 @@ struct PikoApp: App {
         _runtime = State(initialValue: runtime)
         _scheduler = State(initialValue: Scheduler(container: container, runtime: runtime))
         Notifier.setUp()
+        QuickAccess.start(container: container, runtime: runtime)
     }
 
     var body: some Scene {
