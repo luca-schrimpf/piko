@@ -9,6 +9,11 @@ import SwiftUI
 final class VoiceMemo {
     private let container: ModelContainer
     private let dictation = Dictation()
+    private let cleanup = DictationCleanup()
+    /// The app the text goes into (the widget never takes focus), for the writing style.
+    private var targetApp: String?
+    /// ⇧ held when letting go: insert exactly what was heard.
+    private var wantsRaw = false
     private let model = VoiceMemoModel()
     private var widget: NSPanel?
     private var flight: NSPanel?
@@ -57,6 +62,10 @@ final class VoiceMemo {
         model.reset(shortcut: DictationShortcut.current.keys, piko: piko)
         showWidget()
         Speaker.shared.stop()
+        targetApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        wantsRaw = false
+        dictation.vocabulary = SmartDictation.vocabulary(in: container.mainContext)
+        cleanup.prepare()
         Task {
             await dictation.start(update: { [weak self] text in self?.model.transcript = text },
                                   done: { [weak self] in self?.deliver(session: current) })
@@ -69,6 +78,7 @@ final class VoiceMemo {
     private func finish() {
         guard model.phase == .listening else { return }
         model.phase = .finishing
+        wantsRaw = NSEvent.modifierFlags.contains(.shift)
         let current = session
         // A moment for the last word to arrive before the microphone closes.
         Task {
@@ -82,12 +92,31 @@ final class VoiceMemo {
     private func deliver(session current: Int) {
         guard session == current, !delivered else { return }
         delivered = true
-        model.phase = .idle
-        let text = model.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else {
+        // Silence stopped it while still "listening": ⇧ counts as of now.
+        if model.phase == .listening { wantsRaw = NSEvent.modifierFlags.contains(.shift) }
+        let heard = model.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !heard.isEmpty else {
+            model.phase = .idle
             hideWidget()
             return
         }
+        let vocabulary = dictation.vocabulary
+        guard !wantsRaw else {
+            model.phase = .idle
+            insert(heard)
+            return
+        }
+        model.phase = cleanup.willClean(heard, appBundleID: targetApp) ? .cleaning : .idle
+        Task {
+            let text = await cleanup.clean(heard, appBundleID: targetApp, vocabulary: vocabulary)
+            guard session == current else { return }
+            model.phase = .idle
+            insert(text)
+        }
+    }
+
+    /// Puts the final text into the field the user was in, or on the clipboard when that isn't possible.
+    private func insert(_ text: String) {
         guard TextInserter.isTrusted else {
             TextInserter.copy(text)
             TextInserter.requestTrust()
@@ -213,7 +242,7 @@ final class VoiceMemo {
 @MainActor
 @Observable
 final class VoiceMemoModel {
-    enum Phase: Equatable { case idle, listening, finishing, notice(String) }
+    enum Phase: Equatable { case idle, listening, finishing, cleaning, notice(String) }
     var phase: Phase = .idle
     var transcript = ""
     var latched = false
@@ -254,14 +283,14 @@ private struct VoiceMemoWidget: View {
 
     private var capsule: some View {
         HStack(spacing: 12) {
-            GhostView(color: model.color, mood: model.phase == .finishing ? .writing : .listening, size: 30, face: model.face)
+            GhostView(color: model.color, mood: mood, size: 30, face: model.face)
                 .frame(width: 34, height: 34)
             VStack(alignment: .leading, spacing: 3) {
                 VoiceWaves(levels: model.dictation?.levels ?? [], color: model.color)
                     .frame(height: 18)
                 Text(caption)
                     .font(.system(size: 12))
-                    .foregroundStyle(model.transcript.isEmpty ? Theme.faint : Theme.secondary)
+                    .foregroundStyle(model.phase == .cleaning ? model.color : model.transcript.isEmpty ? Theme.faint : Theme.secondary)
                     .lineLimit(1)
                     .truncationMode(.head)
             }
@@ -277,7 +306,16 @@ private struct VoiceMemoWidget: View {
         .accessibilityLabel(String(localized: "Piko hört zu"))
     }
 
+    private var mood: GhostMood {
+        switch model.phase {
+        case .finishing: .writing
+        case .cleaning: .thinking
+        default: .listening
+        }
+    }
+
     private var caption: String {
+        if model.phase == .cleaning { return String(localized: "Piko räumt auf …") }
         if !model.transcript.isEmpty { return model.transcript }
         return model.latched ? String(localized: "Freihändig – \(model.shortcut) drücken zum Einfügen")
             : String(localized: "Sprich … loslassen zum Einfügen")

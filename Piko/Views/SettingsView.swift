@@ -8,7 +8,7 @@ struct SettingsView: View {
             GeneralSettings()
                 .tabItem { Label("Allgemein", systemImage: "gearshape") }
             ShortcutSettings()
-                .tabItem { Label("Tastenkürzel", systemImage: "keyboard") }
+                .tabItem { Label("Kürzel & Diktat", systemImage: "keyboard") }
         }
         .frame(width: 540, height: 540)
     }
@@ -241,6 +241,10 @@ struct GeneralSettings: View {
 struct ShortcutSettings: View {
     @AppStorage(QuickShortcut.storageKey) private var quick = QuickShortcut.standard
     @AppStorage(DictationShortcut.storageKey) private var dictation = DictationShortcut.standard
+    @AppStorage(SmartDictation.enabledKey) private var smart = true
+    @AppStorage(SmartDictation.engineKey) private var engine = CleanupEngine.mac
+    @AppStorage(SmartDictation.appStyleKey) private var appStyle = true
+    @AppStorage(SmartDictation.vocabularyKey) private var vocabulary = ""
     @State private var trusted = TextInserter.isTrusted
     @State private var conflicts: Set<String> = []
     private let poll = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
@@ -283,6 +287,30 @@ struct ShortcutSettings: View {
                 Text("Halte das Kürzel, sprich und lass los: Piko fügt den Text in das Feld ein, in dem du gerade schreibst – in jeder App. Kurz tippen statt halten diktiert freihändig, bis du nochmal tippst. Zum Einfügen braucht Piko das Recht „Bedienungshilfen“; ohne landet der Text in der Zwischenablage.")
                     .foregroundStyle(.secondary)
             }
+            Section {
+                Toggle("Intelligent aufräumen", isOn: $smart)
+                if smart {
+                    Picker("Aufräumen mit", selection: $engine) {
+                        ForEach(CleanupEngine.allCases) { Text($0.label).tag($0) }
+                    }
+                    if let note = engineNote {
+                        Text(note)
+                            .font(.callout)
+                            .foregroundStyle(Theme.waiting)
+                    }
+                    Toggle("Stil an die App anpassen", isOn: $appStyle)
+                }
+                LabeledContent("Eigene Wörter") {
+                    TextField("", text: $vocabulary, prompt: Text("z. B. Namen, Firmen, Fachbegriffe"), axis: .vertical)
+                        .lineLimit(1...4)
+                        .multilineTextAlignment(.leading)
+                }
+            } header: {
+                Text("Intelligentes Diktieren")
+            } footer: {
+                Text("Piko macht aus dem Gesagten, was du gemeint hast: ohne „ähm“, mit umgesetzten Versprechern („um drei, nein um vier“ → „um vier“) und richtiger Zeichensetzung. Er beantwortet nichts und formuliert nichts um. Gilt für das Mikrofon im Chat und das Kürzel. ⇧ beim Loslassen fügt den Text unbearbeitet ein, in Terminal und Code-Editoren bleibt er immer wörtlich. „Stil an die App anpassen“: in Mail etwas sorgfältiger, in Messenger-Apps locker. Eigene Wörter (durch Komma oder Zeile getrennt) und die Namen deiner Agenten erkennt Piko besser.")
+                    .foregroundStyle(.secondary)
+            }
             if !conflicts.isEmpty {
                 Section {
                     Text("\(conflicts.sorted().joined(separator: ", ")) benutzt schon eine andere App. Wähl ein anderes Kürzel.")
@@ -296,6 +324,16 @@ struct ShortcutSettings: View {
         .onAppear { conflicts = QuickAccess.shared?.conflicts ?? [] }
         // The permission is granted in System Settings: notice it without a restart.
         .onReceive(poll) { _ in trusted = TextInserter.isTrusted }
+    }
+
+    /// Why the chosen engine may not work (then Piko inserts the raw text).
+    private var engineNote: String? {
+        switch engine {
+        case .mac: SmartDictation.macProblem
+        case .claudeAPI: KeychainStore.exists(account: Provider.anthropic.rawValue) ? nil
+            : String(localized: "Kein Anthropic-API-Schlüssel hinterlegt (Einstellungen → API-Keys).")
+        case .claudeAbo: String(localized: "Über das Abo dauert das Aufräumen einige Sekunden.")
+        }
     }
 
     private func apply() {

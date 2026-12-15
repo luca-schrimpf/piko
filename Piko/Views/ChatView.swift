@@ -25,6 +25,11 @@ struct ChatView: View {
     @State private var dictation = Dictation()
     /// What was in the composer before dictation started; the transcript is appended to it.
     @State private var draftBeforeDictation = ""
+    @State private var cleanup = DictationCleanup()
+    /// Piko is tidying the dictated text.
+    @State private var cleaningDictation = false
+    /// The composer before and after tidying, so "Original" can bring the raw words back.
+    @State private var tidiedDictation: (raw: String, cleaned: String)?
     /// Chat whose summary offer the user closed, and its size then (the offer comes back once it has grown by 50.000 tokens).
     @State private var summaryOfferDismissed: (chat: UUID, tokens: Int)?
 
@@ -519,6 +524,10 @@ struct ChatView: View {
                 summaryOffer
                     .transition(slideIn)
             }
+            if cleaningDictation || tidiedDictation?.cleaned == draft {
+                dictationStatus
+                    .transition(.opacity)
+            }
             if dictation.isListening, !draft.isEmpty {
                 // What was understood so far, while the waves replace the text field.
                 Text(draft)
@@ -611,6 +620,7 @@ struct ChatView: View {
             .animation(.spring(duration: 0.25, bounce: 0), value: canSend)
             .animation(.spring(duration: 0.25, bounce: 0), value: busy)
             .animation(.spring(duration: 0.3, bounce: 0), value: dictation.isListening)
+            .animation(.easeOut(duration: 0.2), value: cleaningDictation)
 
             HStack(spacing: 6) {
                 ProviderLogo(provider: ModelCatalog.provider(for: agent.modelID), size: 12)
@@ -883,14 +893,66 @@ struct ChatView: View {
         Speaker.shared.stop()
         let base = draft.trimmingCharacters(in: .whitespaces)
         draftBeforeDictation = base
+        tidiedDictation = nil
+        dictation.vocabulary = SmartDictation.vocabulary(in: context)
+        cleanup.prepare()
+        var heard = ""
         Task {
-            await dictation.start { transcript in
-                draft = base.isEmpty ? transcript : base + " " + transcript
-            }
+            await dictation.start(update: { transcript in
+                heard = transcript
+                draft = Self.joined(base, transcript)
+            }, done: {
+                tidyDictation(base: base, heard: heard)
+            })
             if let problem = dictation.problem {
                 runtime.errors[agent.id] = .init(message: problem)
             }
         }
+    }
+
+    private static func joined(_ base: String, _ text: String) -> String {
+        base.isEmpty ? text : base + " " + text
+    }
+
+    /// After dictation: Piko turns what was heard into what was meant (Settings → Diktieren).
+    /// Typing or sending in the meantime wins; the tidy text is then dropped.
+    private func tidyDictation(base: String, heard: String) {
+        let raw = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+        let before = Self.joined(base, raw)
+        guard !raw.isEmpty, draft == before else { return }
+        cleaningDictation = cleanup.willClean(raw, appBundleID: nil)
+        Task {
+            let cleaned = await cleanup.clean(raw, appBundleID: nil, vocabulary: dictation.vocabulary)
+            cleaningDictation = false
+            guard draft == before, cleaned != raw else { return }
+            let after = Self.joined(base, cleaned)
+            draft = after
+            tidiedDictation = (before, after)
+        }
+    }
+
+    /// "Piko räumt auf …" while tidying, then "Aufgeräumt · Original" until the text is edited.
+    private var dictationStatus: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "wand.and.sparkles")
+                .symbolEffect(.pulse, isActive: cleaningDictation && !reduceMotion)
+            if cleaningDictation {
+                Text("Piko räumt dein Diktat auf …")
+            } else {
+                Text("Diktat aufgeräumt")
+                Button("Original") {
+                    if let raw = tidiedDictation?.raw { draft = raw }
+                    tidiedDictation = nil
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.accentSoft)
+                .help("Den Text so einsetzen, wie er erkannt wurde")
+            }
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(Theme.muted)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18)
     }
 
     // MARK: Actions

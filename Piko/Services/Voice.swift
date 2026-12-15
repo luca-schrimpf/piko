@@ -35,6 +35,8 @@ final class Dictation {
     /// Recent levels, oldest first, for the voice waves.
     private(set) var levels: [Double] = Array(repeating: 0, count: Dictation.waveCount)
     var problem: String?
+    /// Names the recognizer should prefer (Piko, the agents, the user's own words).
+    var vocabulary: [String] = []
     static let waveCount = 56
 
     private let engine = AVAudioEngine()
@@ -131,6 +133,7 @@ final class Dictation {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
+        request.contextualStrings = vocabulary
         // Stays on the Mac when the model is installed.
         if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
         feed.set(request)
