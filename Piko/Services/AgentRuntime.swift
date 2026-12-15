@@ -454,7 +454,8 @@ final class AgentRuntime {
 
     private func toolRow(for call: ToolCall, chat: Chat, context: ModelContext) -> Message {
         let summary = Orchestrator.handles(call.name) ? Orchestrator.summary(for: call)
-            : MacTools.handles(call.name) ? MacTools.summary(for: call) : AgentTools.summary(for: call)
+            : MacTools.handles(call.name) ? MacTools.summary(for: call)
+            : VideoTools.handles(call.name) ? VideoTools.summary(for: call) : AgentTools.summary(for: call)
         let row = Message(role: .tool, text: summary.text)
         row.icon = summary.icon
         context.insert(row)
@@ -472,6 +473,23 @@ final class AgentRuntime {
                 return (try await orchestrate(call, row: row, agent: agent, context: context, owner: owner), false)
             } catch {
                 row.text += String(localized: " – nicht geklappt")
+                return (error.localizedDescription, true)
+            }
+        }
+
+        if VideoTools.handles(call.name) {
+            let title = row.text
+            do {
+                let onSubscription = ModelCatalog.provider(for: ModelCatalog.resolve(agent.modelID)) == .claudeCode
+                let result = try await VideoTools.run(call, workspace: agent.workspace, preferSubscription: onSubscription) { [weak self] stage in
+                    self?.step[agentID] = "\(title) – \(stage)"
+                }
+                // The separate analysis call is paid too: book it on this row so stats and the budget see it.
+                row.costUSD += result.costUSD
+                return (result.text, false)
+            } catch {
+                row.text += String(localized: " – nicht geklappt")
+                row.icon = "exclamationmark.triangle"
                 return (error.localizedDescription, true)
             }
         }
@@ -936,7 +954,7 @@ final class AgentRuntime {
 
     /// Piko's own tools for a normal (non-coding) agent.
     static func tools(for agent: Agent) -> [ToolSpec] {
-        AgentTools.specs + (agent.macAssistant ? MacTools.specs : []) + (agent.isMain ? Orchestrator.specs : [])
+        AgentTools.specs + VideoTools.specs + (agent.macAssistant ? MacTools.specs : []) + (agent.isMain ? Orchestrator.specs : [])
     }
 
     /// `viaClaudeCode`: "Claude (Abo)" gets Piko's tools through ToolBridge, named mcp__piko__<name>.
