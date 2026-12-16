@@ -96,7 +96,7 @@ enum ClaudeCodeClient {
 
     static func stream(model modelID: String, system: String, turns: [ClaudeTurn], agentName: String, effort: Effort,
                        workspace: URL, webSearch: Bool, mcpConfig: String? = nil,
-                       coding: CodingSession? = nil) -> AsyncThrowingStream<ClaudeStreamEvent, Error> {
+                       coding: CodingSession? = nil, extraDirs: [URL] = []) -> AsyncThrowingStream<ClaudeStreamEvent, Error> {
         AsyncThrowingStream { continuation in
             guard let exe = executable else {
                 continuation.finish(throwing: ClaudeAPIError(status: nil, message: String(localized: "Claude Code ist auf diesem Mac nicht installiert. Mehr dazu in Einstellungen → Claude-Abo.")))
@@ -123,6 +123,8 @@ enum ClaudeCodeClient {
                 args += ["--system-prompt", system, "--no-session-persistence",
                          "--tools", tools.joined(separator: ","), "--allowedTools", allowed.joined(separator: ","),
                          "--permission-mode", "dontAsk"]
+                // E.g. the shared folder of the agent's sidebar folder: readable like its own.
+                for dir in extraDirs where FileManager.default.fileExists(atPath: dir.path) { args += ["--add-dir", dir.path] }
             }
             if let mcpConfig { args += ["--mcp-config", mcpConfig] }
             switch effort {
@@ -135,6 +137,8 @@ enum ClaudeCodeClient {
             let process = Process()
             process.executableURL = exe
             process.arguments = args
+            // A new agent's folder exists only after its first saved file; Claude Code needs it to start in.
+            if coding == nil { try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true) }
             process.currentDirectoryURL = coding?.project ?? workspace
             var env = ProcessInfo.processInfo.environment
             // An API key in the environment would make Claude Code bill the API instead of the subscription.

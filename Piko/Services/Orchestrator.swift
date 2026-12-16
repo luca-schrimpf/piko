@@ -25,12 +25,22 @@ enum Orchestrator {
                  description: "Sucht auf dem Mac nach Ordnern, deren Name den Suchbegriff enthält (Schreibtisch, Dokumente, Projekte …). Code-Projekte stehen vorne. Für create_agent mit project_path.",
                  properties: ["name": ["type": "string", "description": "Teil des Ordnernamens, z. B. „vibedrive“"]],
                  needsApproval: false),
+        ToolSpec(name: "create_folder",
+                 description: "Legt einen Ordner in Pikos Seitenleiste an, in dem Agenten zu einem Thema gruppiert werden. Die Agenten darin teilen sich Wissen und ein gemeinsames Gedächtnis. Das ist kein Dateiordner – für Dateien nimm write_file. Gibt es den Ordner schon, wird er nicht doppelt angelegt.",
+                 properties: ["name": ["type": "string", "description": "Name des Ordners, z. B. „App Entwicklung“"]],
+                 needsApproval: false),
+        ToolSpec(name: "move_agent_to_folder",
+                 description: "Verschiebt einen Agenten in einen Ordner der Seitenleiste (von create_folder) oder mit leerem folder wieder heraus.",
+                 properties: ["agent": ["type": "string", "description": "Name des Agenten"],
+                              "folder": ["type": "string", "description": "Name des Ordners, leer zum Herausnehmen"]],
+                 needsApproval: false),
         ToolSpec(name: "create_agent",
-                 description: "Legt einen neuen Agenten an. Der Nutzer muss das bestätigen. Mit project_path wird es ein Coding-Agent, der wie Claude Code direkt in diesem Projektordner arbeitet (Dateien lesen und ändern, Befehle ausführen – Änderungen gibt der Nutzer frei).",
+                 description: "Legt einen neuen Agenten an. Der Nutzer muss das bestätigen. Mit project_path wird es ein Coding-Agent, der wie Claude Code direkt in diesem Projektordner arbeitet (Dateien lesen und ändern, Befehle ausführen – Änderungen gibt der Nutzer frei). Mit folder landet er in diesem Ordner der Seitenleiste.",
                  properties: ["name": ["type": "string", "description": "Kurzer Name, z. B. „Fitness“ oder „Vibedrive-Coder“"],
                               "role": ["type": "string", "description": "Rolle in wenigen Worten"],
                               "instructions": ["type": "string", "description": "Anweisungen für den Agenten (Systemprompt), leer wenn keine"],
                               "project_path": ["type": "string", "description": "Absoluter Pfad des Code-Projekts (von find_folder) für einen Coding-Agenten, sonst leer"],
+                              "folder": ["type": "string", "description": "Ordner in der Seitenleiste (wird angelegt, falls es ihn nicht gibt), sonst leer"],
                               "model": ["type": "string", "enum": [ModelCatalog.autoID] + ModelCatalog.all.map(\.id),
                                         "description": "„auto“ (empfohlen) oder eine Modell-ID"]],
                  needsApproval: true),
@@ -55,6 +65,12 @@ enum Orchestrator {
             return ("person.3.sequence", String(localized: "Fragt gleichzeitig: \(ListFormatter.localizedString(byJoining: names))"))
         case "find_folder":
             return ("folder.badge.questionmark", String(localized: "Sucht den Ordner „\(args["name"] as? String ?? "?")“"))
+        case "create_folder":
+            return ("folder.badge.plus", String(localized: "Legt den Ordner „\(args["name"] as? String ?? "?")“ an"))
+        case "move_agent_to_folder":
+            let folder = (args["folder"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            return ("folder", folder.isEmpty ? String(localized: "Nimmt \(args["agent"] as? String ?? "?") aus dem Ordner")
+                : String(localized: "Verschiebt \(args["agent"] as? String ?? "?") nach „\(folder)“"))
         case "create_agent":
             return ("sparkles", String(localized: "Legt den Agenten „\(args["name"] as? String ?? "?")“ an"))
         default:

@@ -19,14 +19,48 @@ enum TextInserter {
         }
     }
 
+    // MARK: Electron & Chromium
+
+    private static var enabledApps: Set<pid_t> = []
+    private static var activationObserver: NSObjectProtocol?
+
+    /// Electron apps (Claude, Slack, VS Code, Discord …) build their accessibility tree only on request:
+    /// without this they report no focused text field at all. Harmless for other apps.
+    static func enableAccessibility(for app: NSRunningApplication?) {
+        guard isTrusted, let app, app != NSRunningApplication.current, !enabledApps.contains(app.processIdentifier) else { return }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        if AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success {
+            enabledApps.insert(app.processIdentifier)
+        }
+    }
+
+    /// Switches it on as soon as an app comes to the front, so the tree is ready when you dictate.
+    static func watchApps() {
+        guard activationObserver == nil else { return }
+        enableAccessibility(for: NSWorkspace.shared.frontmostApplication)
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated { enableAccessibility(for: app) }
+        }
+    }
+
+    /// Like `focusedTextElement()`, but gives an app that just built its tree a moment to report the field.
+    static func focusedTextElement(waitingUpTo seconds: Double) async -> AXUIElement? {
+        enableAccessibility(for: NSWorkspace.shared.frontmostApplication)
+        let deadline = Date.now.addingTimeInterval(seconds)
+        while true {
+            if let element = focusedTextElement() { return element }
+            guard Date.now < deadline else { return nil }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    // MARK: Focused field
+
     /// The focused UI element of the frontmost app, if it takes text.
     static func focusedTextElement() -> AXUIElement? {
-        guard isTrusted else { return nil }
-        let system = AXUIElementCreateSystemWide()
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        let element = value as! AXUIElement
+        guard isTrusted, let element = focusedElement() else { return nil }
         var settable: DarwinBoolean = false
         let role = string(element, kAXRoleAttribute)
         let textRoles: Set<String> = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField", "AXWebArea"]
@@ -35,6 +69,20 @@ enum TextInserter {
         // Web content and Electron apps often only expose a selected text range.
         var range: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &range) == .success { return element }
+        return nil
+    }
+
+    /// System-wide first; some apps (Electron) only answer when asked directly.
+    private static func focusedElement() -> AXUIElement? {
+        var candidates = [AXUIElementCreateSystemWide()]
+        if let app = NSWorkspace.shared.frontmostApplication { candidates.append(AXUIElementCreateApplication(app.processIdentifier)) }
+        for source in candidates {
+            var value: CFTypeRef?
+            if AXUIElementCopyAttributeValue(source, kAXFocusedUIElementAttribute as CFString, &value) == .success,
+               let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
+                return (value as! AXUIElement)
+            }
+        }
         return nil
     }
 

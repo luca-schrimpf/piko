@@ -26,6 +26,7 @@ struct AgentListView: View {
     @State private var editorTarget: AgentEditorTarget?
     @State private var showNewFolder = false
     @State private var folderToRename: AgentFolder?
+    @State private var folderKnowledge: AgentFolder?
     @State private var folderName = ""
     @State private var agentToDelete: Agent?
 
@@ -54,6 +55,10 @@ struct AgentListView: View {
                                 toggle(folder.id)
                             }
                             .contextMenu {
+                                Button("Wissen anzeigen", systemImage: "books.vertical") {
+                                    folderKnowledge = folder
+                                }
+                                Divider()
                                 Button("Umbenennen …") {
                                     folderName = folder.name
                                     folderToRename = folder
@@ -93,6 +98,9 @@ struct AgentListView: View {
             .scrollIndicators(.never)
         }
         .frostedPanel()
+        .sheet(item: $folderKnowledge) { folder in
+            FolderKnowledgeSheet(folder: folder)
+        }
         .sheet(item: $editorTarget) { target in
             AgentEditorView(target: target) { created in
                 selectedAgentID = created.id

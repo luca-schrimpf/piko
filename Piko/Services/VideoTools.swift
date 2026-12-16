@@ -23,7 +23,7 @@ enum VideoTools {
 
     static let specs: [ToolSpec] = [
         ToolSpec(name: "watch_video",
-                 description: "Schaut ein Video an und notiert die wichtigen Punkte mit Zeitstempeln: was gezeigt wird, was gesagt wird und welcher Text im Bild steht. source ist ein Link (TikTok, YouTube, Instagram, X …) oder der Pfad einer Videodatei auf dem Mac (~ erlaubt). focus sagt, worauf besonders geachtet werden soll (z. B. \"Rezept und Mengen\", \"Produktnamen und Preise\"), oder \"\". language ist die gesprochene Sprache als \"de\", \"en\" usw. oder \"\", dann erkennt Piko sie selbst. Die Notizen werden im Ordner des Agenten unter Video-Notizen gespeichert; ein heruntergeladenes Video wird danach wieder gelöscht.",
+                 description: "Schaut ein Video an und notiert die wichtigen Punkte mit Zeitstempeln: was gezeigt wird, was gesagt wird und welcher Text im Bild steht. source ist ein Link (TikTok, YouTube, Instagram, X …) oder der Pfad einer Videodatei auf dem Mac (~ erlaubt). focus sagt, worauf besonders geachtet werden soll (z. B. \"Rezept und Mengen\", \"Produktnamen und Preise\"), oder \"\". language ist die gesprochene Sprache als \"de\", \"en\" usw. oder \"\", dann erkennt Piko sie selbst. Die Notizen werden unter Video-Notizen gespeichert (bist du in einem Ordner, im gemeinsamen Bereich für alle); ein heruntergeladenes Video wird danach wieder gelöscht.",
                  properties: ["source": ["type": "string", "description": "Link oder Dateipfad"],
                               "focus": ["type": "string", "description": "Worauf achten, oder \"\""],
                               "language": ["type": "string", "description": "Sprachcode wie \"de\" oder \"\""]],
@@ -43,6 +43,8 @@ enum VideoTools {
         let text: String
         let costUSD: Double
         let modelID: String
+        /// The notes file, if it could be written.
+        var savedFile: URL? = nil
     }
 
     // MARK: Running
@@ -57,7 +59,8 @@ enum VideoTools {
     /// `preferSubscription`: the agent runs on "Claude (Abo)", so the analysis goes there first.
     /// The other way is the fallback (e.g. API credit used up).
     @MainActor
-    static func run(_ call: ToolCall, workspace: Workspace, preferSubscription: Bool,
+    /// `notesFolder`: where the notes go instead of "Video-Notizen" (the iPhone inbox files them straight into a knowledge folder).
+    static func run(_ call: ToolCall, workspace: Workspace, preferSubscription: Bool, notesFolder: URL? = nil,
                     progress: @escaping @MainActor (String) -> Void) async throws -> Result {
         guard let args = call.arguments else {
             throw ToolError(String(localized: "Die Argumente waren kein gültiges JSON. Bitte erneut versuchen."))
@@ -81,9 +84,10 @@ enum VideoTools {
 
         let video: URL
         var title = ""
+        var caption = ""
         if let url = URL(string: source), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) {
             progress(String(localized: "Lädt das Video"))
-            (video, title) = try await download(url, into: temp)
+            (video, title, caption) = try await download(url, into: temp)
         } else {
             let path = (source as NSString).expandingTildeInPath
             guard path.hasPrefix("/"), FileManager.default.fileExists(atPath: path) else {
@@ -102,7 +106,7 @@ enum VideoTools {
         try Task.checkCancellation()
 
         progress(String(localized: "Schreibt Notizen"))
-        let request = notesRequest(material, title: title, source: source, focus: s("focus"))
+        let request = notesRequest(material, title: title, caption: caption, source: source, focus: s("focus"))
         var analysis: (notes: String, cost: Double, modelID: String)?
         var lastError: Error?
         for backend in available {
@@ -125,11 +129,11 @@ enum VideoTools {
             throw lastError ?? ToolError(String(localized: "Das Modell hat keine Notizen geliefert."))
         }
 
-        let saved = try? save(notes: analysis.notes, title: title, source: source, to: workspace)
+        let saved = try? save(notes: analysis.notes, title: title, source: source, to: workspace, folder: notesFolder)
         var text = analysis.notes
-        if let saved { text += "\n\n(Gespeichert unter \(saved))" }
+        if let saved { text += "\n\n(Gespeichert unter \(workspace.relative(saved)))" }
         text += "\n\n[Video \(format(material.duration)), \(material.frames.count) Bilder angesehen mit \(analysis.modelID); das Video ist wieder gelöscht.]"
-        return Result(text: text, costUSD: analysis.cost, modelID: analysis.modelID)
+        return Result(text: text, costUSD: analysis.cost, modelID: analysis.modelID, savedFile: saved)
     }
 
     // MARK: Download
@@ -141,7 +145,8 @@ enum VideoTools {
             .first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    private static func download(_ url: URL, into folder: URL) async throws -> (URL, String) {
+    /// The video, its title and its caption (TikTok/Instagram text under the video, YouTube description).
+    private static func download(_ url: URL, into folder: URL) async throws -> (URL, String, String) {
         guard let ytDlp = ytDlpPath else {
             throw ToolError(String(localized: "Zum Laden von Videos aus dem Netz braucht Piko das Programm yt-dlp. Der Nutzer kann es im Terminal mit „brew install yt-dlp“ installieren. Eine Videodatei auf dem Mac geht auch ohne."))
         }
@@ -154,10 +159,12 @@ enum VideoTools {
             "--match-filter", "!is_live & duration < \(Int(maxDuration))",
             "--max-filesize", "800M",
             "--print", "after_move:title",
+            // The caption often carries what the video only points to ("Regeln 6–15 in der Caption").
+            "--write-description",
             "-o", template, url.absoluteString,
         ], timeout: 300)
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        guard let video = files.first(where: { $0.lastPathComponent.hasPrefix("video.") }) else {
+        guard let video = files.first(where: { $0.lastPathComponent.hasPrefix("video.") && $0.pathExtension != "description" }) else {
             let reason = output.text.split(separator: "\n").last(where: { $0.contains("ERROR") }).map(String.init) ?? String(output.text.suffix(400))
             if reason.contains("does not pass filter") {
                 throw ToolError(String(localized: "Das Video ist länger als eine Stunde oder ein Livestream – das schaut Piko nicht an."))
@@ -165,7 +172,10 @@ enum VideoTools {
             throw ToolError(String(localized: "Das Video konnte nicht geladen werden (privat, gelöscht oder gesperrt?). \(reason)"))
         }
         let title = output.text.split(separator: "\n").last { !$0.hasPrefix("WARNING") && !$0.hasPrefix("ERROR") }.map(String.init) ?? ""
-        return (video, title)
+        let caption = files.first { $0.pathExtension == "description" }
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) }?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (video, title, caption)
     }
 
     /// Temp folders from a run that crashed or was killed.
@@ -393,12 +403,13 @@ enum VideoTools {
     static let notesSystem = "Du schaust dir Videos anhand von Standbildern mit Zeitstempeln und dem gesprochenen Text an und schreibst knappe, sachliche Notizen."
 
     /// Everything but the pictures: title, transcript and the task. Both ways use the same text.
-    private static func notesRequest(_ material: Material, title: String, source: String, focus: String) -> String {
+    private static func notesRequest(_ material: Material, title: String, caption: String, source: String, focus: String) -> String {
         let transcript = material.transcript.isEmpty ? "(nichts Gesprochenes erkannt)" : String(material.transcript.prefix(60_000))
         return """
             Video: \(title.isEmpty ? source : title)
             Länge: \(format(material.duration))
             \(focus.isEmpty ? "" : "Besonders achten auf: \(focus)\n")
+            \(caption.isEmpty || caption == title ? "" : "Caption bzw. Beschreibung unter dem Video (vom Ersteller; gehört zum Inhalt, oft mit Details, Listen oder Links, auf die das Video nur verweist):\n\(caption.prefix(8_000))\n")
             Gesprochener Text (automatisch erkannt, kann Fehler haben):
             \(transcript)
 
@@ -406,7 +417,8 @@ enum VideoTools {
             1. Ein bis zwei Sätze, worum es geht.
             2. Die wichtigen Punkte in zeitlicher Reihenfolge als Liste, jeder mit Zeitstempel [m:ss]: was passiert, was gezeigt oder gesagt wird, Zahlen, Namen, Produkte, Schritte.
             3. Falls passend: konkrete Infos zum Mitnehmen (Rezept, Anleitung, Links, Preise).
-            Halte dich an das, was in den Bildern, im Bildtext und im Gesprochenen wirklich vorkommt; rate nichts dazu. Beschreibe Personen nur über das, was sie tun und sagen.
+            Halte dich an das, was in den Bildern, im Bildtext, im Gesprochenen und in der Caption wirklich vorkommt; rate nichts dazu. \
+            Verweist das Video auf die Caption, übernimm die Punkte daraus vollständig. Beschreibe Personen nur über das, was sie tun und sagen.
             Antworte nur mit den Notizen.
             """
     }
@@ -542,9 +554,10 @@ enum VideoTools {
         return urls
     }
 
-    /// Writes the notes to "Video-Notizen/<Titel>.md" in the agent's folder; returns the path relative to it.
-    private static func save(notes: String, title: String, source: String, to workspace: Workspace) throws -> String {
-        let folder = workspace.root.appendingPathComponent("Video-Notizen", isDirectory: true)
+    /// Writes the notes to "Video-Notizen/<Titel>.md" in the agent's folder (or to `folder`); returns the file.
+    private static func save(notes: String, title: String, source: String, to workspace: Workspace, folder: URL? = nil) throws -> URL {
+        // In a sidebar folder the notes belong to everyone there.
+        let folder = folder ?? (workspace.shared?.root ?? workspace.root).appendingPathComponent("Video-Notizen", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let date = Date.now.formatted(.iso8601.year().month().day())
         let cleaned = title.components(separatedBy: CharacterSet(charactersIn: "/\\:?*\"<>|\n")).joined(separator: " ")
@@ -558,7 +571,7 @@ enum VideoTools {
         }
         let header = "# \(title.isEmpty ? "Video" : title)\n\nQuelle: \(source)\n\n"
         try (header + notes + "\n").write(to: file, atomically: true, encoding: .utf8)
-        return "Video-Notizen/\(file.lastPathComponent)"
+        return file
     }
 
     static func format(_ seconds: Double) -> String {

@@ -21,6 +21,13 @@ final class VoiceMemo {
     private var session = 0
     private var delivered = false
     private var noticeTask: Task<Void, Never>?
+    /// No text field found: the text waits for a choice (clipboard, or click a field).
+    private var pendingText: String?
+    private var choiceTask: Task<Void, Never>?
+    private var pickPanel: NSPanel?
+    private var pickMonitors: [Any] = []
+    private var pickTimeout: DispatchWorkItem?
+    static let pickSize = CGSize(width: 300, height: 64)
 
     static let widgetSize = CGSize(width: 440, height: 130)
     static let capsuleWidth: CGFloat = 380
@@ -29,6 +36,8 @@ final class VoiceMemo {
     init(container: ModelContainer) {
         self.container = container
         model.dictation = dictation
+        model.onClipboard = { [weak self] in self?.chooseClipboard() }
+        model.onPick = { [weak self] in self?.startPicking() }
     }
 
     // MARK: Shortcut
@@ -59,6 +68,11 @@ final class VoiceMemo {
         let current = session
         delivered = false
         noticeTask?.cancel()
+        choiceTask?.cancel()
+        endPicking()
+        pendingText = nil
+        // Electron apps need a moment to build their accessibility tree: start it now, while you speak.
+        TextInserter.enableAccessibility(for: NSWorkspace.shared.frontmostApplication)
         model.reset(shortcut: DictationShortcut.current.keys, piko: piko)
         showWidget()
         Speaker.shared.stop()
@@ -123,13 +137,18 @@ final class VoiceMemo {
             show(notice: String(localized: "In der Zwischenablage – mit ⌘V einfügen. Zum direkten Einfügen erlaube Piko unter Bedienungshilfen."), for: 6)
             return
         }
-        guard let field = TextInserter.focusedTextElement() else {
-            TextInserter.copy(text)
-            show(notice: String(localized: "Kein Eingabefeld ausgewählt – der Text liegt in der Zwischenablage."), for: 4)
-            return
+        let current = session
+        Task {
+            let field = await TextInserter.focusedTextElement(waitingUpTo: 0.6)
+            guard session == current else { return }
+            if let field { put(text, into: field) } else { offerChoice(text) }
         }
+    }
+
+    /// Ghost flight from the widget (or the hovering chip) into the field, then paste.
+    private func put(_ text: String, into field: AXUIElement, from origin: CGPoint? = nil) {
         let caret = TextInserter.caretRect(of: field)
-        let start = ghostCenter
+        let start = origin ?? ghostCenter
         hideWidget()
         if let caret, let start, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             fly(text: text, from: start, to: CGPoint(x: caret.midX, y: caret.midY))
@@ -148,6 +167,96 @@ final class VoiceMemo {
             guard !Task.isCancelled, case .notice = model.phase else { return }
             hideWidget()
         }
+    }
+
+    // MARK: No text field
+
+    /// Asks where the text should go; doing nothing for a while puts it on the clipboard, so nothing gets lost.
+    private func offerChoice(_ text: String) {
+        pendingText = text
+        model.pending = text
+        model.phase = .noField
+        if widget?.isVisible != true { showWidget() }
+        choiceTask?.cancel()
+        choiceTask = Task {
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled, model.phase == .noField else { return }
+            chooseClipboard()
+        }
+    }
+
+    private func chooseClipboard() {
+        choiceTask?.cancel()
+        endPicking()
+        guard let text = pendingText else { return }
+        pendingText = nil
+        TextInserter.copy(text)
+        show(notice: String(localized: "In der Zwischenablage – mit ⌘V einfügen."), for: 3)
+    }
+
+    /// The text hovers at the mouse pointer; the next click into a text field puts it there. esc: clipboard.
+    private func startPicking() {
+        guard pendingText != nil else { return }
+        choiceTask?.cancel()
+        model.phase = .idle
+        hideWidget()
+        model.pickHint = String(localized: "Klick in ein Eingabefeld · esc bricht ab")
+        let panel = pickPanel ?? makePanel(size: Self.pickSize, interactive: false, content: AnyView(PickChip(model: model)))
+        pickPanel = panel
+        movePick(to: NSEvent.mouseLocation)
+        panel.orderFrontRegardless()
+
+        let follow = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { _ in
+            MainActor.assumeIsolated { self.movePick(to: NSEvent.mouseLocation) }
+        }
+        let click = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { _ in
+            MainActor.assumeIsolated { self.picked() }
+        }
+        let escape = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { event in
+            guard event.keyCode == 53 else { return }
+            MainActor.assumeIsolated { self.chooseClipboard() }
+        }
+        pickMonitors = [follow, click, escape].compactMap { $0 }
+        let timeout = DispatchWorkItem { [weak self] in self?.chooseClipboard() }
+        pickTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: timeout)
+    }
+
+    /// Chip sits just below-right of the pointer, like a label carried along.
+    private func movePick(to mouse: CGPoint) {
+        pickPanel?.setFrameOrigin(NSPoint(x: mouse.x + 14, y: mouse.y - Self.pickSize.height - 10))
+    }
+
+    private var pickGhostCenter: CGPoint? {
+        guard let frame = pickPanel?.frame, pickPanel?.isVisible == true else { return nil }
+        return CGPoint(x: frame.minX + PickChip.padding + 13, y: frame.maxY - PickChip.padding - 22)
+    }
+
+    private func picked() {
+        guard let text = pendingText else { return }
+        let current = session
+        Task {
+            // The click moves the focus (maybe into another app): give it a moment to arrive.
+            try? await Task.sleep(for: .milliseconds(150))
+            let field = await TextInserter.focusedTextElement(waitingUpTo: 0.6)
+            guard session == current, pendingText == text else { return }
+            guard let field else {
+                model.pickHint = String(localized: "Kein Eingabefeld – klick direkt ins Textfeld")
+                return
+            }
+            let origin = pickGhostCenter
+            pendingText = nil
+            endPicking()
+            put(text, into: field, from: origin)
+        }
+    }
+
+    private func endPicking() {
+        pickMonitors.forEach(NSEvent.removeMonitor)
+        pickMonitors = []
+        pickTimeout?.cancel()
+        pickTimeout = nil
+        pickPanel?.orderOut(nil)
     }
 
     private var piko: (color: Color, face: GhostFace) {
@@ -226,7 +335,7 @@ final class VoiceMemo {
         panel.becomesKeyOnlyIfNeeded = true
         panel.animationBehavior = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        let host = NSHostingView(rootView: content.preferredColorScheme(.dark))
+        let host = FirstClickHostingView(rootView: AnyView(content.preferredColorScheme(.dark)))
         host.frame = NSRect(origin: .zero, size: size)
         panel.contentView = host
         return panel
@@ -242,8 +351,13 @@ final class VoiceMemo {
 @MainActor
 @Observable
 final class VoiceMemoModel {
-    enum Phase: Equatable { case idle, listening, finishing, cleaning, notice(String) }
+    enum Phase: Equatable { case idle, listening, finishing, cleaning, notice(String), noField }
     var phase: Phase = .idle
+    /// Text waiting for a place to go (no field found).
+    var pending = ""
+    var pickHint = ""
+    @ObservationIgnored var onClipboard: () -> Void = {}
+    @ObservationIgnored var onPick: () -> Void = {}
     var transcript = ""
     var latched = false
     var shortcut = ""
@@ -274,6 +388,8 @@ private struct VoiceMemoWidget: View {
             Spacer(minLength: 0)
             if case .notice(let text) = model.phase {
                 notice(text)
+            } else if model.phase == .noField {
+                choice
             } else {
                 capsule
             }
@@ -321,6 +437,39 @@ private struct VoiceMemoWidget: View {
             : String(localized: "Sprich … loslassen zum Einfügen")
     }
 
+    /// No text field found: clipboard, or point at the field.
+    private var choice: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                GhostView(color: model.color, mood: .thinking, size: 24, face: model.face)
+                    .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Kein Eingabefeld gefunden")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text(model.pending)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            HStack(spacing: 8) {
+                ChoiceButton(title: String(localized: "In die Zwischenablage"), symbol: "doc.on.clipboard", prominent: false,
+                             color: model.color, action: model.onClipboard)
+                ChoiceButton(title: String(localized: "Feld anklicken"), symbol: "cursorarrow.click", prominent: true,
+                             color: model.color, action: model.onPick)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(width: VoiceMemo.capsuleWidth, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.black.opacity(0.86)))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
+        .padding(.bottom, Self.bottomPadding)
+    }
+
     private func notice(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: "doc.on.clipboard")
@@ -342,6 +491,69 @@ private struct VoiceMemoWidget: View {
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.black.opacity(0.86)))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
         .padding(.bottom, Self.bottomPadding)
+    }
+}
+
+/// Button in the "no text field" card; presses down a little (feedback that it heard the click).
+private struct ChoiceButton: View {
+    let title: String
+    let symbol: String
+    let prominent: Bool
+    let color: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(prominent ? Color.black : Theme.text)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity)
+                .background(Capsule().fill(prominent ? color : Color.white.opacity(0.1)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressScale())
+    }
+}
+
+private struct PressScale: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// The text hovering at the mouse pointer while you pick a field.
+private struct PickChip: View {
+    let model: VoiceMemoModel
+    static let padding: CGFloat = 6
+
+    var body: some View {
+        HStack(spacing: 9) {
+            GhostView(color: model.color, mood: .writing, size: 22, face: model.face)
+                .frame(width: 26, height: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.pending)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(model.pickHint)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Theme.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 12)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(Color.black.opacity(0.86)))
+        .overlay(Capsule().strokeBorder(model.color.opacity(0.55), lineWidth: 1))
+        .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
+        .padding(Self.padding)
+        .frame(width: VoiceMemo.pickSize.width, height: VoiceMemo.pickSize.height, alignment: .topLeading)
     }
 }
 
@@ -418,22 +630,24 @@ private struct GhostFlight: View {
 
 // MARK: - Wiring
 
-/// Owns the global shortcuts: quick window and hold-to-talk. Settings call `applyShortcuts()` after a change.
+/// Owns the global shortcuts: quick window, hold-to-talk and the snipping tool. Settings call `applyShortcuts()` after a change.
 @MainActor
 final class QuickAccess {
     static private(set) var shared: QuickAccess?
     let quickWindow: QuickWindow
     let voiceMemo: VoiceMemo
+    let snip = ScreenSnip()
     /// Shortcuts another app already owns (shown in Settings).
     private(set) var conflicts: Set<String> = []
 
-    private enum ID: UInt32 { case quick = 1, dictation = 2 }
+    private enum ID: UInt32 { case quick = 1, dictation = 2, snip = 3 }
 
     static func start(container: ModelContainer, runtime: AgentRuntime) {
         guard shared == nil else { return }
         let access = QuickAccess(container: container, runtime: runtime)
         shared = access
         access.applyShortcuts()
+        TextInserter.watchApps()
     }
 
     private init(container: ModelContainer, runtime: AgentRuntime) {
@@ -453,5 +667,14 @@ final class QuickAccess {
                                           released: { [weak self] in self?.voiceMemo.released() }) {
             conflicts.insert(dictation.label)
         }
+        let snipShortcut = SnipShortcut.current
+        if !GlobalHotKeys.shared.register(id: ID.snip.rawValue, combo: snipShortcut.combo, pressed: { [weak self] in self?.snip.toggle() }) {
+            conflicts.insert(snipShortcut.label)
+        }
     }
+}
+
+/// Piko never becomes the active app here, so buttons must react to the very first click.
+private final class FirstClickHostingView: NSHostingView<AnyView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

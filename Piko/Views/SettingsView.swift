@@ -190,6 +190,7 @@ struct GeneralSettings: View {
                 Text("Mit Menüleiste läuft Piko weiter, wenn du das Fenster schließt – so laufen auch Automationen.")
                     .foregroundStyle(.secondary)
             }
+            PhoneInboxSection()
             Section {
                 TextField("Gesamtlimit pro Monat ($)", value: $totalBudget, format: .number.precision(.fractionLength(0...2)))
             } header: {
@@ -241,6 +242,8 @@ struct GeneralSettings: View {
 struct ShortcutSettings: View {
     @AppStorage(QuickShortcut.storageKey) private var quick = QuickShortcut.standard
     @AppStorage(DictationShortcut.storageKey) private var dictation = DictationShortcut.standard
+    @AppStorage(SnipShortcut.storageKey) private var snip = SnipShortcut.standard
+    @State private var canCapture = CGPreflightScreenCaptureAccess()
     @AppStorage(SmartDictation.enabledKey) private var smart = true
     @AppStorage(SmartDictation.engineKey) private var engine = CleanupEngine.mac
     @AppStorage(SmartDictation.appStyleKey) private var appStyle = true
@@ -288,6 +291,26 @@ struct ShortcutSettings: View {
                     .foregroundStyle(.secondary)
             }
             Section {
+                Picker("Bereich in die Zwischenablage", selection: $snip) {
+                    ForEach(SnipShortcut.allCases) { Text($0.label).tag($0) }
+                }
+                LabeledContent("Bildschirmaufnahme") {
+                    if canCapture {
+                        Label("Erlaubt", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(Theme.ready)
+                    } else {
+                        Button("Erlauben …") {
+                            if !CGRequestScreenCaptureAccess() { ScreenSnip.openScreenRecordingSettings() }
+                        }
+                    }
+                }
+            } header: {
+                Text("Bildschirmausschnitt")
+            } footer: {
+                Text("Kürzel drücken, Bereich mit der Maus aufziehen: Der Ausschnitt liegt als Bild in der Zwischenablage, ⌘V fügt ihn ein. esc oder ein einfacher Klick bricht ab. Braucht das Recht „Bildschirmaufnahme“; nach dem Erlauben muss Piko evtl. einmal neu starten.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
                 Toggle("Intelligent aufräumen", isOn: $smart)
                 if smart {
                     Picker("Aufräumen mit", selection: $engine) {
@@ -321,9 +344,13 @@ struct ShortcutSettings: View {
         .formStyle(.grouped)
         .onChange(of: quick) { apply() }
         .onChange(of: dictation) { apply() }
+        .onChange(of: snip) { apply() }
         .onAppear { conflicts = QuickAccess.shared?.conflicts ?? [] }
         // The permission is granted in System Settings: notice it without a restart.
-        .onReceive(poll) { _ in trusted = TextInserter.isTrusted }
+        .onReceive(poll) { _ in
+            trusted = TextInserter.isTrusted
+            canCapture = CGPreflightScreenCaptureAccess()
+        }
     }
 
     /// Why the chosen engine may not work (then Piko inserts the raw text).
@@ -407,6 +434,38 @@ struct ElevenLabsKeySection: View {
             Task { await catalog.loadElevenVoices() }
         } catch {
             errorText = error.localizedDescription
+        }
+    }
+}
+
+/// "Vom iPhone": the iCloud inbox the share-sheet Kurzbefehl writes to (see `PhoneInbox`).
+struct PhoneInboxSection: View {
+    @AppStorage(PhoneInbox.enabledKey) private var enabled = true
+
+    var body: some View {
+        Section {
+            Toggle("Aufträge vom iPhone annehmen", isOn: $enabled)
+            if !PhoneInbox.isAvailable {
+                Text("iCloud Drive ist auf diesem Mac aus. Einschalten in Systemeinstellungen → Apple-Account → iCloud → iCloud Drive.")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+            } else if enabled {
+                HStack {
+                    Text("iCloud Drive → Piko")
+                        .font(.system(.body, design: .monospaced))
+                    Spacer()
+                    Button("Im Finder zeigen") {
+                        try? FileManager.default.createDirectory(at: PhoneInbox.inbox, withIntermediateDirectories: true)
+                        PhoneInbox.shared?.tick()
+                        NSWorkspace.shared.activateFileViewerSelecting([PhoneInbox.inbox])
+                    }
+                }
+            }
+        } header: {
+            Text("Vom iPhone")
+        } footer: {
+            Text("Teile auf dem iPhone ein Video (TikTok, YouTube, Instagram …) an den Kurzbefehl „Piko“: Piko schaut es hier auf dem Mac an und legt die Notizen im Wissen des gewählten Ordners ab. Die Antwort liegt danach in iCloud Drive → Piko → Antworten. Aufträge vom iPhone dürfen nur Videos ansehen und Notizen speichern. Der Mac muss dafür an sein; was kommt, während er schläft, erledigt Piko beim Aufwachen.")
+                .foregroundStyle(.secondary)
         }
     }
 }

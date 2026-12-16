@@ -315,6 +315,8 @@ final class AgentRuntime {
                 }
             }
             defer { if let bridge { ToolBridge.shared.close(bridge.token) } }
+            // Own folder and the folder's shared space exist before the model looks into them.
+            try? agent.workspace.prepare()
             do {
                 let events = switch provider {
                 case .anthropic:
@@ -326,7 +328,7 @@ final class AgentRuntime {
                 case .claudeCode:
                     ClaudeCodeClient.stream(model: modelID, system: system, turns: turns, agentName: agent.name, effort: effort,
                                             workspace: agent.workspace.root, webSearch: webSearch, mcpConfig: bridge?.config,
-                                            coding: coding)
+                                            coding: coding, extraDirs: agent.workspace.sharedRoots)
                 }
                 for try await event in events {
                     switch event {
@@ -635,6 +637,31 @@ final class AgentRuntime {
             let hits = await Task.detached { CodingTools.findFolders(query) }.value
             return hits.isEmpty ? "Keinen Ordner mit „\(query)“ im Namen gefunden. Frag den Nutzer nach dem Pfad." : hits.joined(separator: "\n")
 
+        case "create_folder":
+            let name = (args["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { throw ToolError(String(localized: "Der Ordner braucht einen Namen.")) }
+            let (folder, isNew) = Self.folder(named: name, context: context)
+            try? context.save()
+            return isNew ? "Ordner „\(folder.name)“ ist in der Seitenleiste angelegt. Sein Wissen erreichst du unter „Ordner/\(folder.name)/Wissen/“. Agenten kommen mit create_agent (folder) oder move_agent_to_folder hinein."
+                : "Den Ordner „\(folder.name)“ gibt es schon."
+
+        case "move_agent_to_folder":
+            let name = (args["agent"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            let folderName = (args["folder"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let all = (try? context.fetch(FetchDescriptor<Agent>())) ?? []
+            guard let target = Self.find(name, in: all) else {
+                throw ToolError("Keinen Agenten „\(name)“ gefunden. Vorhanden: \(all.map(\.name).joined(separator: ", ")).")
+            }
+            if folderName.isEmpty {
+                target.folder = nil
+                try? context.save()
+                return "\(target.name) ist jetzt in keinem Ordner."
+            }
+            let (folder, _) = Self.folder(named: folderName, context: context)
+            target.folder = folder
+            try? context.save()
+            return "\(target.name) ist jetzt im Ordner „\(folder.name)“."
+
         case "create_agent":
             let name = (args["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let role = (args["role"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -676,6 +703,8 @@ final class AgentRuntime {
             created.projectPath = project
             if !project.isEmpty { created.accessory = .glasses }
             context.insert(created)
+            let folderName = (args["folder"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !folderName.isEmpty { created.folder = Self.folder(named: folderName, context: context).folder }
             try? context.save()
             row.icon = "ghost:\(created.colorHex)"
             return String(localized: "Agent „\(name)“ ist angelegt (\(Orchestrator.describe(created))). Du kannst ihm jetzt mit ask_agent Aufträge geben.")
@@ -683,6 +712,17 @@ final class AgentRuntime {
         default:
             throw ToolError("Unbekanntes Werkzeug: \(call.name)")
         }
+    }
+
+    /// The sidebar folder with this name (case ignored), created at the end of the list if there is none.
+    private static func folder(named name: String, context: ModelContext) -> (folder: AgentFolder, isNew: Bool) {
+        let folders = (try? context.fetch(FetchDescriptor<AgentFolder>())) ?? []
+        if let existing = folders.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+            return (existing, false)
+        }
+        let folder = AgentFolder(name: name, sortIndex: (folders.map(\.sortIndex).max() ?? 0) + 1)
+        context.insert(folder)
+        return (folder, true)
     }
 
     private static func find(_ name: String, in agents: [Agent]) -> Agent? {
@@ -876,7 +916,9 @@ final class AgentRuntime {
     private func fileApproval(for call: ToolCall, agent: Agent) -> ApprovalRequest {
         let args = call.arguments ?? [:]
         let path = args["path"] as? String ?? "?"
-        let detail = "~/Piko/\(agent.workspace.root.lastPathComponent)/\(path)"
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let detail = (try? agent.workspace.resolve(path)).map { "~" + $0.path.dropFirst(home.count) }
+            ?? "~/Piko/\(agent.workspace.root.lastPathComponent)/\(path)"
         switch call.name {
         case "write_file":
             var preview: String?
@@ -954,7 +996,8 @@ final class AgentRuntime {
 
     /// Piko's own tools for a normal (non-coding) agent.
     static func tools(for agent: Agent) -> [ToolSpec] {
-        AgentTools.specs + VideoTools.specs + (agent.macAssistant ? MacTools.specs : []) + (agent.isMain ? Orchestrator.specs : [])
+        AgentTools.specs + (agent.workspace.shared != nil ? AgentTools.sharedSpecs : []) + VideoTools.specs
+            + (agent.macAssistant ? MacTools.specs : []) + (agent.isMain ? Orchestrator.specs : [])
     }
 
     /// `viaClaudeCode`: "Claude (Abo)" gets Piko's tools through ToolBridge, named mcp__piko__<name>.
@@ -1005,6 +1048,12 @@ final class AgentRuntime {
             Brauchst du mehrere Agenten für voneinander unabhängige Teilaufgaben, gib sie mit ask_agents allen gleichzeitig – das ist viel schneller als nacheinander. \
             Mit create_agent legst du einen neuen Agenten an – nur wenn der Nutzer das möchte oder eine wiederkehrende Aufgabe klar einen eigenen Agenten verdient; der Nutzer bestätigt das. \
             Für neue Agenten ist das Modell „auto“ meist richtig.
+            Ordner: Will der Nutzer einen Ordner „in Piko“ bzw. in der Seitenleiste (z. B. für künftige Agenten zu einem Thema), lege ihn mit create_folder an – \
+            nicht mit write_file, das erzeugt nur einen Dateiordner, den die Seitenleiste nicht zeigt. Agenten kommen mit create_agent (folder) oder move_agent_to_folder hinein. \
+            Die Agenten eines Ordners teilen sich dessen Wissen. Du erreichst das Wissen jedes Ordners unter „Ordner/<Name>/“ \
+            (z. B. write_file „Ordner/App Entwicklung/Wissen/Notizen.md“, list_files „Ordner/App Entwicklung/Wissen“). \
+            Soll etwas „in einen Ordner“ gespeichert werden, dann genau dort unter „Wissen/“ – so sieht der Nutzer es über „Wissen anzeigen“ in der Seitenleiste. \
+            Leg dafür keinen gleichnamigen Ordner in deinem eigenen Bereich an. Gibt es den Ordner noch nicht, lege ihn zuerst mit create_folder an.
             Coding-Agenten: Soll ein Agent an einem Code-Projekt auf dem Mac arbeiten (z. B. ein Kundenprojekt), suche den Ordner mit find_folder \
             und lege den Agenten mit create_agent und project_path an. Er arbeitet dann wie Claude Code direkt in diesem Ordner. \
             Nennt der Nutzer ein Modell, nimm die Abo-Variante (z. B. „Claude Opus 5.5“ → abo:claude-opus-5-5), sonst abo:claude-opus-5-5. \
@@ -1020,7 +1069,8 @@ final class AgentRuntime {
         if viaClaudeCode {
             parts.append("""
             Hinweis zu deinen Werkzeugen: Pikos Werkzeuge heißen bei dir mcp__piko__<name> (z. B. mcp__piko__create_reminder, mcp__piko__read_file). \
-            Zusätzlich kannst du mit Read, Glob und Grep in deinem Ordner lesen.
+            Zusätzlich kannst du mit Read, Glob und Grep in deinem Ordner lesen\(agent.workspace.shared.map { " und im gemeinsamen Ordner \($0.root.path)" } ?? "")\(agent.workspace.folderSpaces.isEmpty ? "" : " und im Wissen der Ordner unter \(SharedSpace.base.path)"). \
+            Ändern (write_file, delete_file) geht nur mit Pikos Werkzeugen; dort heißt der gemeinsame Bereich „gemeinsam/“\(agent.workspace.folderSpaces.isEmpty ? "" : " bzw. „Ordner/<Name>/“").
             """)
         }
         parts.append("""
@@ -1044,9 +1094,23 @@ final class AgentRuntime {
         if agent.webSearch {
             parts.append("Du kannst im Web suchen. Jede Suche kostet etwas, also suche nur, wenn aktuelle oder fehlende Informationen nötig sind, und nenne deine Quellen.")
         }
+        if let shared = agent.workspace.shared {
+            let others = (agent.folder?.agents ?? []).filter { $0.id != agent.id }.map(\.name).sorted()
+            parts.append("""
+            Du gehörst zum Ordner „\(shared.name)“\(others.isEmpty ? "" : " – zusammen mit \(others.joined(separator: ", "))"). \
+            Alle Agenten dort teilen sich einen gemeinsamen Bereich, den du unter „gemeinsam/“ erreichst (z. B. list_files mit „gemeinsam“, \
+            read_file „gemeinsam/Wissen/…“). Darin liegen unter „gemeinsam/Wissen/“ Dateien für alle. Was zum gemeinsamen Thema gehört \
+            und auch den anderen nützt, speicherst du dort; mit remember_shared schreibst du ins gemeinsame Gedächtnis. \
+            Eine vorhandene gemeinsame Datei überschreibst du erst, nachdem du sie mit read_file gelesen hast, und übernimmst dabei, \
+            was andere hineingeschrieben haben. Persönliches über den Nutzer bleibt in deinem eigenen Gedächtnis (remember).
+            """)
+        }
         let memory = agent.workspace.memory
         if !memory.isEmpty {
             parts.append("Dein Langzeit-Gedächtnis (aus früheren Chats):\n\(memory)")
+        }
+        if let shared = agent.workspace.shared, !shared.memory.isEmpty {
+            parts.append("Gemeinsames Gedächtnis des Ordners „\(shared.name)“ (von allen Agenten dort, mit Namen):\n\(shared.memory)")
         }
         parts.append("Heute ist \(Date.now.formatted(date: .complete, time: .omitted)).")
         parts.append("Antworte in der Sprache, in der man dir schreibt (meist Deutsch). Antworte klar und nicht länger als nötig. Du kannst Markdown für Listen, Fett und Code nutzen.")

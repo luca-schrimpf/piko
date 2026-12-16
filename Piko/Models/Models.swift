@@ -45,6 +45,8 @@ final class AgentFolder {
     var name: String
     var sortIndex: Int
     @Relationship(deleteRule: .nullify, inverse: \Agent.folder) var agents: [Agent] = []
+    /// Folder name under ~/Piko/Ordner (gemeinsam)/ for the shared knowledge (set on first use, see `AgentFolder.shared`).
+    var workspaceFolder: String = ""
 
     init(name: String, sortIndex: Int) {
         self.id = UUID()

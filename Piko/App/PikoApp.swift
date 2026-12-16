@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct PikoApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var runtime: AgentRuntime
     @State private var scheduler: Scheduler
     @AppStorage("showMenuBar") private var showMenuBar = true
@@ -21,6 +22,7 @@ struct PikoApp: App {
         _scheduler = State(initialValue: Scheduler(container: container, runtime: runtime))
         Notifier.setUp()
         QuickAccess.start(container: container, runtime: runtime)
+        PhoneInbox.start(container: container)
     }
 
     var body: some Scene {
@@ -55,4 +57,10 @@ struct PikoApp: App {
                 .preferredColorScheme(.dark)
         }
     }
+}
+
+/// Closing the window must not quit Piko: the global shortcuts (quick window, dictation, snipping tool) and the
+/// automations keep running in the background. ⌘Q (or "Beenden" in the menu bar) still quits.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
