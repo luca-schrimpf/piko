@@ -30,22 +30,17 @@ struct ModelPickerView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
                 Text("Modell für \(agent.name)")
-                    .font(.display(17, .black))
+                    .font(.display(17, .medium))
                     .foregroundStyle(Theme.textStrong)
                 Spacer()
                 providerTabs
             }
 
             if provider == .anthropic {
-                Picker("Abrechnung", selection: $subscription) {
-                    Text("Mit API-Key").tag(false)
-                    Text("Mit Claude-Abo").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                SegmentedPicker(selection: $subscription, options: [(false, String(localized: "Mit API-Key")), (true, String(localized: "Mit Claude-Abo"))])
             }
 
             autoCard
@@ -56,11 +51,11 @@ struct ModelPickerView: View {
                     }
                 }
             }
-            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("Gründlichkeit")
-                    .font(.display(15, .black))
+                    .font(.display(15, .medium))
                     .foregroundStyle(Theme.textStrong)
                 HStack(spacing: 8) {
                     ForEach(Array(Effort.allCases.enumerated()), id: \.element) { index, effort in
@@ -73,10 +68,10 @@ struct ModelPickerView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(18)
+        .padding(20)
         .frame(width: 548)
-        .animation(.spring(duration: 0.25, bounce: 0), value: agent.modelID)
-        .animation(.spring(duration: 0.25, bounce: 0), value: agent.effortRaw)
+        .animation(Theme.easeEnter, value: agent.modelID)
+        .animation(Theme.easeEnter, value: agent.effortRaw)
     }
 
     private var providerTabs: some View {
@@ -86,24 +81,24 @@ struct ModelPickerView: View {
                 Button {
                     provider = item
                 } label: {
-                    HStack(spacing: 7) {
+                    HStack(spacing: 8) {
                         ProviderLogo(provider: item, size: 14)
                         Text(item.displayName)
                     }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(on ? Color(hex: "#111111") : Theme.secondary)
-                    .padding(.horizontal, 13)
-                    .frame(height: 30)
-                    .background(Capsule().fill(on ? Theme.text : .clear))
-                    .contentShape(Capsule())
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(on ? Theme.text : Theme.secondary)
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? Theme.raisedHover : .clear))
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(3)
-        .background(Capsule().fill(Color.white.opacity(0.06)))
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.08)))
-        .animation(.spring(duration: 0.25, bounce: 0), value: provider)
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline))
+        .animation(Theme.easeEnter, value: provider)
     }
 
     private var autoCard: some View {
@@ -112,14 +107,14 @@ struct ModelPickerView: View {
             agent.modelID = ModelCatalog.autoID
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.accentSoft)
-                    .frame(width: 34, height: 34)
-                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Theme.accent.opacity(0.16)))
+                Image(systemName: "arrow.triangle.branch")
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.secondary)
+                    .frame(width: 32, height: 32)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.raised))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Auto")
-                        .font(.display(15, .heavy))
+                        .font(.display(15, .medium))
                         .foregroundStyle(Theme.textStrong)
                     Text("Piko wählt pro Nachricht: kurze Fragen → günstiges Modell, Analysen und Code → starkes Modell. Anbieter wie dein Standardmodell (\(ModelCatalog.provider(for: ModelCatalog.resolve(ModelCatalog.autoID)).companyName)).")
                         .font(.system(size: 12))
@@ -129,15 +124,15 @@ struct ModelPickerView: View {
                 Spacer(minLength: 0)
                 if on {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Theme.accentSoft)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Theme.accent)
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(on ? Theme.accent.opacity(0.15) : Color.white.opacity(0.035)))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(on ? Theme.accent : Color.white.opacity(0.08), lineWidth: 1.5))
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? Theme.raised : Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Theme.accent.opacity(0.7) : Theme.hairline, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(PressableStyle())
     }
@@ -152,15 +147,15 @@ struct ModelPickerView: View {
                 Image(systemName: "drop.fill")
                     .font(.system(size: dropSize))
                 Text(effort.label)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .medium))
             }
-            .foregroundStyle(on ? Color(hex: "#CFE4FF") : Theme.muted)
-            .padding(.bottom, 10)
+            .foregroundStyle(on ? Theme.text : Theme.muted)
+            .padding(.bottom, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 66)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(on ? Theme.thinking.opacity(0.14) : .clear))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(on ? Theme.thinking : Color.white.opacity(0.08), lineWidth: 1.5))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(height: 64)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(on ? Theme.raised : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Theme.accent.opacity(0.7) : Theme.hairline, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(PressableStyle())
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -187,22 +182,22 @@ private struct ModelCard: View {
         let color = Color(hex: model.colorHex)
         Button { pick(model.id) } label: {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 9) {
+                HStack(spacing: 8) {
                     GhostView(color: color, mood: .idle, size: 22, animated: false)
                         .frame(width: 24, height: 24)
                     Text(model.family)
-                        .font(.display(16, .black))
+                        .font(.display(16, .medium))
                         .foregroundStyle(Theme.textStrong)
                     if versions.count == 1, !model.version.isEmpty {
                         Text(model.version)
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Theme.secondary)
                     }
                     Spacer(minLength: 0)
                     if selected {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(color)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.accent)
                     }
                     if versions.count > 1 {
                         // Room for the version menu laid over the card.
@@ -212,15 +207,15 @@ private struct ModelCard: View {
                     }
                 }
                 Text(model.blurb)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 13))
                     .lineSpacing(1.5)
-                    .foregroundStyle(Color(hex: "#CACACA"))
-                    .frame(minHeight: 35, alignment: .topLeading)
+                    .foregroundStyle(Theme.secondary)
+                    .frame(minHeight: 36, alignment: .topLeading)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
-                    Rating(symbol: "bolt.fill", value: model.power, color: Color(hex: "#B48CFF"), help: "Stärke")
-                    Rating(symbol: "gauge.with.needle", value: model.speed, color: Theme.thinking, help: "Tempo")
-                    Rating(symbol: "circle", value: model.thrift, color: Theme.ready, help: "Günstig")
+                    Rating(symbol: "bolt", value: model.power, help: "Stärke")
+                    Rating(symbol: "gauge.with.needle", value: model.speed, help: "Tempo")
+                    Rating(symbol: "dollarsign", value: model.thrift, help: "Günstig")
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     if model.provider == .claudeCode {
@@ -232,18 +227,18 @@ private struct ModelCard: View {
                         Text("≈ \(model.typicalAnswerCost.formatted(.number.precision(.significantDigits(1...2)))) $ pro typische Antwort")
                     }
                 }
-                .font(.system(size: 11.5))
+                .font(.system(size: 12))
                 .foregroundStyle(Theme.muted)
             }
-            .padding(14)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(selected ? color.opacity(0.15) : Color.white.opacity(0.035)))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(selected ? color : Color.white.opacity(0.08), lineWidth: 1.5))
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ? Theme.raised : Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(selected ? Theme.accent.opacity(0.7) : Theme.hairline, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(PressableStyle())
         .overlay(alignment: .topTrailing) {
-            if versions.count > 1 { versionMenu.padding(.top, 11).padding(.trailing, 11) }
+            if versions.count > 1 { versionMenu.padding(.top, 12).padding(.trailing, 12) }
         }
         .accessibilityLabel("\(model.name): \(model.blurb)")
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -268,15 +263,15 @@ extension ModelCard {
         } label: {
             HStack(spacing: 4) {
                 Text(model.version)
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
             }
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(size: 12, weight: .medium))
             .foregroundStyle(Theme.text)
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 8)
             .frame(height: 24)
-            .background(Capsule().fill(Color.white.opacity(0.09)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.1)))
-            .contentShape(Capsule())
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.raisedHover))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.hairline))
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -290,17 +285,17 @@ extension ModelCard {
 private struct Rating: View {
     let symbol: String
     let value: Int
-    let color: Color
     let help: String
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 4) {
             Image(systemName: symbol)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(color)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(Theme.muted)
+                .frame(width: 12)
             ForEach(1...5, id: \.self) { index in
                 Circle()
-                    .fill(color.opacity(index <= value ? 1 : 0.2))
+                    .fill(index <= value ? Theme.secondary : Theme.raisedHover)
                     .frame(width: 5, height: 5)
             }
         }

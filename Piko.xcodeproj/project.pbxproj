@@ -6,7 +6,26 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		5A1C0E0000000000000000D3 /* libonnxruntime.1.dylib in Embed Libraries */ = {isa = PBXBuildFile; fileRef = 5A1C0E0000000000000000D1 /* libonnxruntime.1.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		5A1C0E0000000000000000D4 /* Embed Libraries */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				5A1C0E0000000000000000D3 /* libonnxruntime.1.dylib in Embed Libraries */,
+			);
+			name = "Embed Libraries";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		5A1C0E0000000000000000D1 /* libonnxruntime.1.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; path = Vendor/onnxruntime/lib/libonnxruntime.1.dylib; sourceTree = "<group>"; };
 		5A1C0E0000000000000000A1 /* Piko.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Piko.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -33,6 +52,7 @@
 			isa = PBXGroup;
 			children = (
 				5A1C0E0000000000000000A2 /* Piko */,
+				5A1C0E0000000000000000D1 /* libonnxruntime.1.dylib */,
 				5A1C0E0000000000000000A5 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -55,6 +75,7 @@
 				5A1C0E0000000000000000A8 /* Sources */,
 				5A1C0E0000000000000000A3 /* Frameworks */,
 				5A1C0E0000000000000000A9 /* Resources */,
+				5A1C0E0000000000000000D4 /* Embed Libraries */,
 			);
 			buildRules = (
 			);
@@ -197,6 +218,9 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				ARCHS = arm64;
+				LIBRARY_SEARCH_PATHS = "$(PROJECT_DIR)/Vendor/onnxruntime/lib";
+				SWIFT_INCLUDE_PATHS = "$(PROJECT_DIR)/Vendor/onnxruntime/include";
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = app.piko.mac;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -231,6 +255,9 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				ARCHS = arm64;
+				LIBRARY_SEARCH_PATHS = "$(PROJECT_DIR)/Vendor/onnxruntime/lib";
+				SWIFT_INCLUDE_PATHS = "$(PROJECT_DIR)/Vendor/onnxruntime/include";
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = app.piko.mac;
 				PRODUCT_NAME = "$(TARGET_NAME)";

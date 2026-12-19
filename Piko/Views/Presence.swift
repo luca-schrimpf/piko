@@ -17,15 +17,15 @@ struct Presence {
 
     static func of(mood: GhostMood) -> Presence {
         switch mood {
-        case .thinking: Presence(mood: .thinking, label: String(localized: "denkt nach"), color: Theme.thinking)
-        case .writing: Presence(mood: .writing, label: String(localized: "schreibt …"), color: Theme.thinking)
-        case .listening: Presence(mood: .listening, label: String(localized: "hört zu"), color: Theme.accentSoft)
-        case .tool: Presence(mood: .tool, label: String(localized: "arbeitet"), color: Color(hex: "#4FD1A5"))
+        case .thinking: Presence(mood: .thinking, label: String(localized: "denkt nach"), color: Theme.secondary)
+        case .writing: Presence(mood: .writing, label: String(localized: "schreibt …"), color: Theme.secondary)
+        case .listening: Presence(mood: .listening, label: String(localized: "hört zu"), color: Theme.accent)
+        case .tool: Presence(mood: .tool, label: String(localized: "arbeitet"), color: Theme.secondary)
         case .waiting: Presence(mood: .waiting, label: String(localized: "wartet auf dich"), color: Theme.waiting)
         case .happy: Presence(mood: .happy, label: String(localized: "fertig"), color: Theme.ready)
         case .error: Presence(mood: .error, label: String(localized: "Fehler"), color: Theme.error)
         case .sleeping: Presence(mood: .sleeping, label: String(localized: "pausiert"), color: Theme.muted)
-        case .idle: Presence(mood: .idle, label: String(localized: "bereit"), color: Theme.ready)
+        case .idle: Presence(mood: .idle, label: String(localized: "bereit"), color: Theme.muted)
         }
     }
 

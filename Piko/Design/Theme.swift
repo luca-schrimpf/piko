@@ -16,118 +16,218 @@ extension Color {
     }
 }
 
+/// Piko's palette. Direction (unslop pass, Dec 2026): calm, attentive, a little playful; a desk in the
+/// evening. One graphite ramp for every surface, three text roles, one warm "lamp light" accent used
+/// rarely. The agents' own colors live only in their ghosts.
 enum Theme {
-    static let background = Color(hex: "#050505")
-    static let textStrong = Color(hex: "#F5F5F5")
-    static let text = Color(hex: "#EDEDED")
-    static let secondary = Color(hex: "#B5B5B5")
-    static let muted = Color(hex: "#9A9A9A")
-    static let faint = Color(hex: "#8C8C8C")
-    static let ink = Color(red: 0.09, green: 0.08, blue: 0.16)
+    // Graphite ramp, darkest to lightest.
+    /// Window ground and the rail.
+    static let background = Color(hex: "#0E0E0F")
+    /// Panels (agent list, chat, content areas).
+    static let panel = Color(hex: "#151516")
+    /// Cards inside a panel.
+    static let card = Color(hex: "#1B1B1D")
+    /// Inputs, active rows, secondary buttons.
+    static let raised = Color(hex: "#232325")
+    /// Hover on a raised element.
+    static let raisedHover = Color(hex: "#2A2A2D")
+    /// Hairline: primary text at 8 %.
+    static let hairline = Color(hex: "#EDEDED").opacity(0.08)
 
-    static let accent = Color(hex: "#5AA9FF")
-    static let accentSoft = Color(hex: "#9CC8FF")
-    static let ready = Color(hex: "#7CE38B")
-    static let waiting = Color(hex: "#FFB547")
-    static let thinking = Color(hex: "#6FB8FF")
-    static let error = Color(hex: "#FF7A7A")
+    // Three text roles.
+    static let text = Color(hex: "#EDEDED")
+    static let secondary = Color(hex: "#A1A1A6")
+    static let muted = Color(hex: "#85858B")
+    /// Kept as aliases so older call sites read the same role.
+    static let textStrong = text
+    static let faint = muted
+    /// Dark text on light fills (off-white buttons, the accent).
+    static let ink = Color(hex: "#151516")
+    /// Off-white fill of primary buttons.
+    static let primaryFill = Color(hex: "#EDEDED")
+
+    /// Lamp light. Selection, the primary action, the one figure that matters. Text on it is `ink`.
+    static let accent = Color(hex: "#E8A549")
+    static let accentSoft = accent
+
+    // Semantic colors, toned to sit inside the ramp.
+    static let ready = Color(hex: "#4CC38A")
+    /// An agent waits for the person.
+    static let waiting = Color(hex: "#E0795B")
+    /// Working, not finished. Neutral: the ghost's own animation says "thinking".
+    static let thinking = Color(hex: "#A1A1A6")
+    static let error = Color(hex: "#E5484D")
     static let claude = Color(hex: "#D97757")
 
-    /// Colors offered for new agents.
+    /// Colors offered for new agents. They only tint the agent's ghost.
     static let agentPalette = ["#5AA9FF", "#9B7BFF", "#FF6FB5", "#4FD1A5", "#FFB547", "#FF7A6B", "#7CE38B", "#B48CFF"]
+
+    // Radii: controls 8–10, cards 12–16, panels 16.
+    static let radiusControl: CGFloat = 8
+    static let radiusCard: CGFloat = 12
+    static let radiusPanel: CGFloat = 16
+
+    /// One easing curve for everything.
+    static let ease = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.18)
+    static let easeEnter = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.36)
 }
 
 extension Font {
-    /// Rounded display face for names and headings (the native counterpart of the prototype's Nunito).
-    static func display(_ size: CGFloat, _ weight: Font.Weight = .heavy) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+    /// Titles and agent names: SF Rounded, at most 600. Hierarchy comes from size and color, not weight.
+    static func display(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font {
+        let capped: Font.Weight = switch weight {
+        case .black, .heavy, .bold: size >= 18 ? .medium : .semibold
+        default: weight
+        }
+        return .system(size: size, weight: capped, design: .rounded)
+    }
+
+    /// Figures and meta: tabular digits, so columns of numbers line up.
+    static func figure(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight).monospacedDigit()
     }
 }
 
-// MARK: - Glass surfaces
+// MARK: - Surfaces
 
-/// Large glass panel (rail, agent list, chat), as in the mockup: barely-there white tint over the
-/// black ground, so the blurred color orbs shine through; light rim on top and a depth shadow.
-struct FrostedPanel: ViewModifier {
-    var radius: CGFloat = 22
-    /// White tint of the glass. Mockup: 0.035 for side panels, 0.025 for the chat.
-    var tint: Double = 0.035
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+/// A panel (agent list, chat, content area): one solid step above the ground with a hairline.
+/// Depth on dark comes from surface steps, not from shadows or glass.
+struct Panel: ViewModifier {
+    var radius: CGFloat = Theme.radiusPanel
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
-            .background {
-                if reduceTransparency {
-                    shape.fill(Color(hex: "#141414"))
-                } else {
-                    shape.fill(Color.white.opacity(tint))
-                }
-            }
+            .background(Theme.panel, in: shape)
             .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(
-                    LinearGradient(colors: [.white.opacity(0.13), .white.opacity(0.06)], startPoint: .top, endPoint: .bottom),
-                    lineWidth: 1
-                )
-            }
-            .shadow(color: .black.opacity(0.45), radius: 24, y: 18)
+            .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
+    }
+}
+
+/// A raised control (search field, icon button, chip): the raised step with a hairline.
+struct Raised<S: InsettableShape>: ViewModifier {
+    let shape: S
+    var fill: Color = Theme.raised
+
+    func body(content: Content) -> some View {
+        content
+            .background(fill, in: shape)
+            .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
     }
 }
 
 extension View {
-    func frostedPanel(radius: CGFloat = 22, tint: Double = 0.035) -> some View {
-        modifier(FrostedPanel(radius: radius, tint: tint))
+    func panel(radius: CGFloat = Theme.radiusPanel) -> some View {
+        modifier(Panel(radius: radius))
+    }
+
+    func raised<S: InsettableShape>(in shape: S, fill: Color = Theme.raised) -> some View {
+        modifier(Raised(shape: shape, fill: fill))
+    }
+
+    /// A card inside a panel.
+    func card(radius: CGFloat = Theme.radiusCard) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return background(Theme.card, in: shape)
+            .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
     }
 }
 
-/// Press feedback on pointer-down, critically damped.
+/// Press feedback on pointer-down: a tiny scale, one curve.
 struct PressableStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.spring(duration: 0.2, bounce: 0), value: configuration.isPressed)
+            .animation(Theme.ease, value: configuration.isPressed)
     }
 }
 
-/// Black ground with faint blurred color orbs, so the glass panels have something to refract.
+/// Plain graphite ground. No washes or orbs behind the content.
 struct AmbientBackground: View {
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                Theme.background
-                orb("#5AA9FF", w: 560, h: 520, opacity: 0.13)
-                    .position(x: 420, y: 100)
-                orb("#9B7BFF", w: 600, h: 560, opacity: 0.11)
-                    .position(x: geo.size.width - 180, y: 340)
-                orb("#FF6FB5", w: 560, h: 440, opacity: 0.06)
-                    .position(x: geo.size.width * 0.55, y: geo.size.height + 40)
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-    }
-
-    private func orb(_ hex: String, w: CGFloat, h: CGFloat, opacity: Double) -> some View {
-        Ellipse()
-            .fill(Color(hex: hex))
-            .frame(width: w, height: h)
-            .blur(radius: 120)
-            .opacity(opacity)
+        Theme.background
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
     }
 }
 
-/// Small grey tag next to agent names.
+/// Quiet tag next to agent names.
 struct RoleTag: View {
     let text: String
 
     var body: some View {
         Text(text)
-            .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(Theme.secondary)
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.muted)
             .lineLimit(1)
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+    }
+}
+
+/// Primary action on dark: an off-white fill with dark text. Height 28–32, control radius.
+struct PrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Theme.ink)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 28)
+            .background(
+                RoundedRectangle(cornerRadius: Theme.radiusControl, style: .continuous)
+                    .fill(Theme.primaryFill.opacity(configuration.isPressed ? 0.85 : 1))
+            )
+            .opacity(isEnabled ? 1 : 0.4)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(Theme.ease, value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PrimaryButtonStyle {
+    static var primary: PrimaryButtonStyle { PrimaryButtonStyle() }
+}
+
+/// Quiet segmented control: a card track, the selected segment one surface step up with primary text.
+/// Sized by its labels, so long labels never spill out of their frame. Replaces `.pickerStyle(.segmented)`,
+/// whose accent-filled selection is too loud for Piko.
+struct SegmentedPicker<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(value: Value, label: String)]
+    var icons: [Value: String] = [:]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+                let on = option.value == selection
+                Button {
+                    selection = option.value
+                } label: {
+                    Group {
+                        if let icon = icons[option.value] {
+                            Image(systemName: icon).help(option.label)
+                        } else {
+                            Text(option.label).lineLimit(1).fixedSize()
+                        }
+                    }
+                    .font(.system(size: 13, weight: on ? .medium : .regular))
+                    .foregroundStyle(on ? Theme.text : Theme.secondary)
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? Theme.raisedHover : .clear))
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(option.label)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline))
+        .fixedSize()
+        .animation(Theme.ease, value: selection)
     }
 }

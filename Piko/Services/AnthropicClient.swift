@@ -34,6 +34,10 @@ enum ClaudeStreamEvent {
     case toolResult(id: String, output: String, isError: Bool)
     /// Claude Code: the session this run belongs to (for `--resume`).
     case session(String)
+    /// Claude Code: an outside MCP connection (Higgsfield …) is not available, e.g. status "needs-auth".
+    case connectionProblem(name: String, status: String)
+    /// Claude Code: how an outside connection came up at the start, and its tools (without the mcp__<name>__ prefix).
+    case connectionStatus(name: String, status: String, tools: [String])
 }
 
 struct ClaudeAPIError: LocalizedError {

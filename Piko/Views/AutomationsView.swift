@@ -17,16 +17,16 @@ struct AutomationsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("Automationen")
-                        .font(.display(15, .black))
+                        .font(.display(15, .medium))
                         .foregroundStyle(Theme.textStrong)
                     Spacer()
                     Button {
                         add()
                     } label: {
                         Image(systemName: "plus")
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 14, weight: .medium))
                             .frame(width: 32, height: 32)
-                            .glassEffect(.regular.interactive(), in: .circle)
+                            .raised(in: .circle)
                     }
                     .buttonStyle(.plain)
                     .help("Neue Automation")
@@ -36,7 +36,7 @@ struct AutomationsView: View {
 
                 if schedules.isEmpty {
                     VStack(spacing: 10) {
-                        GhostView(color: Theme.accent, mood: .sleeping, size: 44)
+                        GhostView(color: Theme.text, mood: .sleeping, size: 44)
                         Text("Noch keine Automationen.\nLeg eine an, z. B. ein Morgen-Briefing um 8 Uhr.")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.muted)
@@ -59,13 +59,13 @@ struct AutomationsView: View {
             .padding(16)
             .frame(width: 330)
             .frame(maxHeight: .infinity, alignment: .top)
-            .frostedPanel()
+            .panel()
 
             if let selected {
                 ScheduleEditor(schedule: selected, agents: agents, openChat: openChat)
                     .id(selected.id)
             } else {
-                Color.clear.frostedPanel()
+                Color.clear.panel()
             }
         }
     }
@@ -83,7 +83,7 @@ struct AutomationsView: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(schedule.title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(schedule.isEnabled ? Theme.text : Theme.muted)
                         .lineLimit(1)
                     Text(isRunning ? "läuft gerade …" : "\(schedule.agent?.name ?? "?") · \(schedule.summary)")
@@ -103,8 +103,8 @@ struct AutomationsView: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(on ? Color.white.opacity(0.08) : .clear))
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? Theme.raised : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -146,15 +146,15 @@ private struct ScheduleEditor: View {
     var body: some View {
         let isRunning = scheduler.running.contains(schedule.id)
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack(spacing: 16) {
                     if let agent = schedule.agent {
                         GhostView(agent: agent, mood: isRunning ? .writing : .idle, size: 48)
                             .frame(width: 54, height: 54)
                     }
                     TextField("Name", text: $schedule.title)
                         .textFieldStyle(.plain)
-                        .font(.display(22, .black))
+                        .font(.display(22, .medium))
                         .foregroundStyle(Theme.textStrong)
                         .onSubmit(changed)
                     Spacer()
@@ -190,8 +190,8 @@ private struct ScheduleEditor: View {
                         .scrollContentBackground(.hidden)
                         .padding(10)
                         .frame(minHeight: 110)
-                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.035)))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline))
                         .onChange(of: schedule.prompt) { _, value in
                             if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, schedule.isEnabled {
                                 schedule.isEnabled = false
@@ -202,17 +202,12 @@ private struct ScheduleEditor: View {
 
                 field("Wann") {
                     VStack(alignment: .leading, spacing: 12) {
-                        Picker("Rhythmus", selection: Binding {
+                        SegmentedPicker(selection: Binding {
                             schedule.kind
                         } set: {
                             schedule.kind = $0
                             changed()
-                        }) {
-                            ForEach(ScheduleKind.allCases) { Text($0.label).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(maxWidth: 380)
+                        }, options: ScheduleKind.allCases.map { ($0, $0.label) })
 
                         HStack(spacing: 12) {
                             switch schedule.kind {
@@ -266,12 +261,12 @@ private struct ScheduleEditor: View {
                                        "Zuletzt: \(last.formatted(date: .abbreviated, time: .shortened))")
                             if !schedule.lastResult.isEmpty {
                                 Text(schedule.lastResult)
-                                    .font(.system(size: 12.5))
+                                    .font(.system(size: 13))
                                     .foregroundStyle(schedule.lastFailed ? Theme.error : Theme.secondary)
                                     .lineLimit(4)
                                     .padding(10)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.035)))
+                                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
                                     .textSelection(.enabled)
                             }
                         }
@@ -282,7 +277,7 @@ private struct ScheduleEditor: View {
                     Button(isRunning ? "Läuft …" : "Jetzt ausführen", systemImage: "play.fill") {
                         scheduler.run(schedule)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.primary)
                     .disabled(isRunning || !canEnable)
                     if let agent = schedule.agent, schedule.lastRunAt != nil {
                         Button("Chat öffnen", systemImage: "bubble.left") { openChat(agent) }
@@ -298,7 +293,7 @@ private struct ScheduleEditor: View {
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.never)
-        .frostedPanel()
+        .panel()
         .confirmationDialog("„\(schedule.title)“ löschen?", isPresented: $confirmDelete) {
             Button("Löschen", role: .destructive) {
                 context.delete(schedule)
@@ -318,11 +313,11 @@ private struct ScheduleEditor: View {
     private func field<Content: View>(_ title: String, hint: String? = nil, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.display(14, .black))
+                .font(.display(14, .medium))
                 .foregroundStyle(Theme.textStrong)
             if let hint {
                 Text(hint)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
             }
             content()

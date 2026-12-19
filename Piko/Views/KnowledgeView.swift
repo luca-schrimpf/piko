@@ -15,7 +15,7 @@ struct KnowledgeView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Agenten")
-                    .font(.display(15, .black))
+                    .font(.display(15, .medium))
                     .foregroundStyle(Theme.textStrong)
                     .padding(.horizontal, 10)
                     .padding(.bottom, 6)
@@ -30,13 +30,13 @@ struct KnowledgeView: View {
                                     GhostView(agent: item, mood: .idle, size: 28, animated: false)
                                         .frame(width: 32, height: 32)
                                     Text(item.name)
-                                        .font(.system(size: 14, weight: .semibold))
+                                        .font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(Theme.text)
                                     Spacer()
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(on ? Color.white.opacity(0.08) : .clear))
+                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? Theme.raised : .clear))
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -48,13 +48,13 @@ struct KnowledgeView: View {
             .padding(16)
             .frame(width: 330)
             .frame(maxHeight: .infinity, alignment: .top)
-            .frostedPanel()
+            .panel()
 
             if let agent {
                 AgentKnowledgePanel(agent: agent)
                     .id(agent.id)
             } else {
-                Color.clear.frostedPanel()
+                Color.clear.panel()
             }
         }
     }
@@ -73,13 +73,13 @@ private struct AgentKnowledgePanel: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack(spacing: 16) {
                     GhostView(agent: agent, mood: .idle, size: 48)
                         .frame(width: 54, height: 54)
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("Wissen von \(agent.name)")
-                            .font(.display(22, .black))
+                            .font(.display(22, .medium))
                             .foregroundStyle(Theme.textStrong)
                         Text("~/Piko/\(workspace.root.lastPathComponent)")
                             .font(.system(size: 12, design: .monospaced))
@@ -102,18 +102,18 @@ private struct AgentKnowledgePanel: View {
                     emptyMemory: "Noch leer. \(agent.name) füllt es, wenn er sich etwas merkt.")
 
                 if let shared = workspace.shared {
-                    Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+                    Rectangle().fill(Theme.hairline).frame(height: 1)
                     HStack(spacing: 12) {
                         Image(systemName: "person.3.fill")
                             .font(.system(size: 20))
                             .foregroundStyle(agent.color)
                             .frame(width: 54)
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text("Gemeinsam im Ordner „\(shared.name)“")
-                                .font(.display(20, .black))
+                                .font(.display(20, .medium))
                                 .foregroundStyle(Theme.textStrong)
                             Text(sharedMembers)
-                                .font(.system(size: 12.5))
+                                .font(.system(size: 13))
                                 .foregroundStyle(Theme.muted)
                         }
                         Spacer()
@@ -138,7 +138,7 @@ private struct AgentKnowledgePanel: View {
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.never)
-        .frostedPanel()
+        .panel()
     }
 
     private var sharedMembers: String {
@@ -157,19 +157,19 @@ struct FolderKnowledgeSheet: View {
         let members = folder.agents.map(\.name).sorted()
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 24) {
                     HStack(spacing: 12) {
-                        Image(systemName: "person.3.fill")
-                            .font(.system(size: 20))
-                            .foregroundStyle(Theme.accent)
+                        Image(systemName: "person.3")
+                            .font(.system(size: 18))
+                            .foregroundStyle(Theme.secondary)
                             .frame(width: 40)
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text("Wissen im Ordner „\(folder.name)“")
-                                .font(.display(20, .black))
+                                .font(.display(20, .medium))
                                 .foregroundStyle(Theme.textStrong)
                             Text(members.isEmpty ? String(localized: "Noch keine Agenten im Ordner")
                                  : String(localized: "Geteilt von \(members.joined(separator: ", "))"))
-                                .font(.system(size: 12.5))
+                                .font(.system(size: 13))
                                 .foregroundStyle(Theme.muted)
                         }
                         Spacer()
@@ -194,7 +194,7 @@ struct FolderKnowledgeSheet: View {
                 Spacer()
                 Button("Fertig") { dismiss() }
                     .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.primary)
             }
             .padding(20)
         }
@@ -223,7 +223,7 @@ private struct KnowledgeArea: View {
     @State private var problem: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 24) {
             section(title: "Dateien", subtitle: filesSubtitle) {
                 VStack(spacing: 0) {
                     if files.isEmpty {
@@ -241,15 +241,15 @@ private struct KnowledgeArea: View {
                         ForEach(files) { file in
                             fileRow(file)
                             if file != files.last {
-                                Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1)
+                                Rectangle().fill(Theme.hairline).frame(height: 1)
                             }
                         }
                     }
                 }
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.035)))
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(dropTargeted ? color : Color.white.opacity(0.08),
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(dropTargeted ? Theme.text.opacity(0.4) : Theme.hairline,
                                       style: StrokeStyle(lineWidth: dropTargeted ? 2 : 1, dash: dropTargeted ? [6, 5] : []))
                 )
                 .dropDestination(for: URL.self) { urls, _ in
@@ -267,8 +267,8 @@ private struct KnowledgeArea: View {
                     .scrollContentBackground(.hidden)
                     .padding(10)
                     .frame(minHeight: 160)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.035)))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline))
                 HStack {
                     if memory.isEmpty {
                         Text(emptyMemory)
@@ -277,14 +277,14 @@ private struct KnowledgeArea: View {
                     }
                     Spacer()
                     Button("Gedächtnis sichern") { saveMemory() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.primary)
                         .disabled(memory == savedMemory)
                 }
             }
 
             if let problem {
                 Text(problem)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 13))
                     .foregroundStyle(Theme.error)
             }
         }
@@ -297,10 +297,10 @@ private struct KnowledgeArea: View {
     private func section<Content: View>(title: String, subtitle: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.display(16, .black))
+                .font(.display(16, .medium))
                 .foregroundStyle(Theme.textStrong)
             Text(subtitle)
-                .font(.system(size: 12.5))
+                .font(.system(size: 13))
                 .foregroundStyle(Theme.muted)
             content()
         }
@@ -313,11 +313,11 @@ private struct KnowledgeArea: View {
                 .frame(width: 26, height: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(file.url.lastPathComponent)
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 Text(ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file))
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 12))
                     .foregroundStyle(Theme.faint)
             }
             Spacer()
@@ -342,8 +342,8 @@ private struct KnowledgeArea: View {
             .help("In den Papierkorb legen")
             .accessibilityLabel("\(file.url.lastPathComponent) in den Papierkorb legen")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 
     private var memoryText: String {

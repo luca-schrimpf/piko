@@ -138,9 +138,9 @@ private struct QuickAskView: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 14) {
+            HStack(spacing: 16) {
                 if let piko {
-                    GhostView(agent: piko, mood: runtime.activity[piko.id] ?? (draft.isEmpty ? .idle : .listening), size: 34)
+                    GhostView(agent: piko, mood: runtime.activity[piko.id] ?? (draft.isEmpty ? .idle : .listening), size: 34, gaze: true)
                         .frame(width: 38, height: 38)
                 }
                 TextField("Frag Piko …", text: $draft, axis: .vertical)
@@ -153,7 +153,7 @@ private struct QuickAskView: View {
                 if busy, let piko {
                     Button { runtime.stop(piko.id) } label: {
                         Image(systemName: "stop.fill")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Theme.text)
                             .frame(width: 30, height: 30)
                             .background(Circle().fill(Color.white.opacity(0.1)))
@@ -166,34 +166,40 @@ private struct QuickAskView: View {
             .padding(.vertical, 16)
 
             if !shown.isEmpty || runtime.errors[piko?.id ?? UUID()] != nil {
-                Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+                Rectangle().fill(Theme.hairline).frame(height: 1)
                 answers
             }
 
             footer
         }
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.black.opacity(0.82)))
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.ultraThinMaterial).opacity(0.5))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: .black.opacity(0.5), radius: 30, y: 14)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.panel))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.text.opacity(0.10), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: .black.opacity(0.4), radius: 24, y: 12)
         .padding(20)
     }
 
     private var answers: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 16) {
                     ForEach(shown) { message in
                         if message.role == .user {
                             Text(message.text)
-                                .font(.system(size: 13.5, weight: .medium))
+                                .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(Theme.muted)
                                 .lineLimit(3)
                         } else {
                             MarkdownText(text: message.text)
                                 .textSelection(.enabled)
                         }
+                    }
+                    // Until the first words arrive, show that Piko is on it.
+                    if busy, shown.last?.role != .assistant || shown.last?.text.isEmpty == true {
+                        AILoader(label: "denkt nach", showElapsed: true, size: 4)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.muted)
+                            .transition(.opacity)
                     }
                     if let piko, let error = runtime.errors[piko.id] {
                         Label(error.message, systemImage: "exclamationmark.triangle.fill")
@@ -203,7 +209,7 @@ private struct QuickAskView: View {
                     Color.clear.frame(height: 1).id("end")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 22)
+                .padding(.horizontal, 24)
                 .padding(.vertical, 16)
             }
             .frame(maxHeight: 340)
@@ -238,7 +244,7 @@ private struct QuickAskView: View {
                 .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.08)))
             Text(text)
         }
-        .font(.system(size: 11.5))
+        .font(.system(size: 12))
         .foregroundStyle(Theme.faint)
     }
 

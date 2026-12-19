@@ -32,17 +32,38 @@ struct ChatView: View {
     @State private var tidiedDictation: (raw: String, cleaned: String)?
     /// Chat whose summary offer the user closed, and its size then (the offer comes back once it has grown by 50.000 tokens).
     @State private var summaryOfferDismissed: (chat: UUID, tokens: Int)?
+    /// A video from the chat handed to the studio ("Als Referenz" / "Verlängern").
+    @State private var studioVideo: StudioPrefill?
+    /// The studio's files the text can mention ("@Video", "@Person 1"), the open "@…" and a suggestion picked by click.
+    @State private var studioReferences: [StudioReference] = []
+    @State private var mentionQuery: MentionQuery?
+    @State private var mentionPick: StudioReference?
+    /// Voice agents: the studio in the composer (voice, language, speed, and whether ↩ records or chats).
+    @State private var voice = VoiceStudioSession()
 
     /// Entrance for cards and rows: fade + small rise; with Reduce Motion only the fade.
     private var slideIn: AnyTransition { reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)) }
 
     private var currentChat: Chat? {
-        agent.sortedChats.first { $0.id == chatID } ?? agent.sortedChats.first
+        agent.chats.first { $0.id == chatID } ?? agent.chats.max { $0.updatedAt < $1.updatedAt }
     }
 
     private var messages: [Message] { currentChat?.sortedMessages ?? [] }
     private var activity: GhostMood? { runtime.activity[agent.id] }
     private var busy: Bool { runtime.isBusy(agent.id) }
+    /// Videos the agent showed in this chat (still on disk), newest first, for the studio's "Aus diesem Chat".
+    private var chatVideos: [URL] {
+        var seen = Set<URL>()
+        return messages.reversed().filter { $0.role == .tool }.flatMap(\.imageURLs)
+            .filter { GalleryTools.isVideo($0) && FileManager.default.fileExists(atPath: $0.path) && seen.insert($0).inserted }
+    }
+
+    /// Agents connected to Higgsfield get the video studio above the composer.
+    private var hasVideoStudio: Bool { agent.activeConnections.contains { $0.name == MCPConnection.higgsfield.name } }
+    /// Voice agents get the voice studio (Piko's own voices) above the composer.
+    private var hasVoiceStudio: Bool { agent.voiceStudio }
+    /// ↩ records the text instead of sending it to the agent.
+    private var recordsVoice: Bool { hasVoiceStudio && voice.records }
 
     /// With auto-read on, the answer isn't streamed: it appears later, in step with the voice.
     private var holdingBack: Bool { busy && agent.speakReplies }
@@ -65,11 +86,11 @@ struct ChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
             messageList
             composer
         }
-        .frostedPanel(tint: 0.025)
+        .panel()
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { attach(urls) }
         }
@@ -80,10 +101,10 @@ struct ChatView: View {
         }
         .overlay {
             if dropTargeted {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(agent.color, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-                    .overlay(Text("Loslassen, um Dateien an \(agent.name) zu geben").font(.display(16, .heavy)).foregroundStyle(Theme.textStrong))
-                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.black.opacity(0.4)))
+                RoundedRectangle(cornerRadius: Theme.radiusPanel, style: .continuous)
+                    .strokeBorder(Theme.text.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [6, 6]))
+                    .overlay(Text("Loslassen, um Dateien an \(agent.name) zu geben").font(.display(16, .medium)).foregroundStyle(Theme.text))
+                    .background(RoundedRectangle(cornerRadius: Theme.radiusPanel, style: .continuous).fill(Theme.background.opacity(0.7)))
                     .allowsHitTesting(false)
             }
         }
@@ -131,28 +152,30 @@ struct ChatView: View {
 
     /// The header folds in steps as the window gets narrower: role tag, then labels, then texts become icons.
     private var header: some View {
-        ViewThatFits(in: .horizontal) {
-            headerRow(level: 0)
-            headerRow(level: 1)
-            headerRow(level: 2)
-            headerRow(level: 3)
-            headerRow(level: 4)
+        // The orb sits outside ViewThatFits: every candidate row stays alive there, and five orbs drew at once.
+        HStack(spacing: 12) {
+            GhostView(agent: agent, mood: presence.mood, size: 42, gaze: true)
+                .frame(width: 48, height: 48)
+            ViewThatFits(in: .horizontal) {
+                headerRow(level: 0)
+                headerRow(level: 1)
+                headerRow(level: 2)
+                headerRow(level: 3)
+                headerRow(level: 4)
+            }
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+        .padding(.vertical, 12)
     }
 
     /// 0 = everything · 1 = no role, shorter model · 2 = compact pills · 3 = model as logo · 4 = only the essentials.
     private func headerRow(level: Int) -> some View {
         HStack(spacing: level >= 3 ? 8 : 12) {
-            GhostView(agent: agent, mood: presence.mood, size: level >= 3 ? 36 : 42)
-                .frame(width: level >= 3 ? 40 : 48, height: level >= 3 ? 40 : 48)
-
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Text(agent.name)
-                        .font(.display(level >= 3 ? 18 : 20, .black))
-                        .foregroundStyle(Theme.textStrong)
+                        .font(.display(level >= 3 ? 17 : 19, .medium))
+                        .foregroundStyle(Theme.text)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .fixedSize(horizontal: level < 4, vertical: false)
@@ -161,7 +184,7 @@ struct ChatView: View {
                     }
                 }
                 HStack(spacing: 6) {
-                    Circle().fill(presence.color).frame(width: 7, height: 7)
+                    Circle().fill(presence.color).frame(width: 6, height: 6)
                     Text(presence.label)
                         .lineLimit(1)
                 }
@@ -177,7 +200,11 @@ struct ChatView: View {
             if level < 4 {
                 contextPill(compact: level >= 1)
             }
-            if usesSubscription {
+            if usesSubscription, hasVideoStudio {
+                // Video agents: the Claude rings small, Higgsfield's credits beside them.
+                LimitRings(compact: true)
+                HiggsfieldPill(compact: level >= 2)
+            } else if usesSubscription {
                 LimitRings(compact: level >= 2)
             } else {
                 budgetPill(compact: level >= 2)
@@ -189,11 +216,11 @@ struct ChatView: View {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.secondary)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 32, height: 32)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .circle)
+            .raised(in: .circle)
             .help("Agent bearbeiten")
             .accessibilityLabel("Agent bearbeiten")
         }
@@ -226,17 +253,17 @@ struct ChatView: View {
                 Image(systemName: "bubble.left.and.bubble.right")
                 if !compact { Text("\(agent.chats.count)") }
             }
-            .font(.system(size: 12.5, weight: .semibold))
+            .font(.system(size: 13, weight: .medium))
             .foregroundStyle(Theme.secondary)
             .padding(.horizontal, compact ? 10 : 12)
-            .frame(height: 36)
+            .frame(height: 32)
             .contentShape(Capsule())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .raised(in: .rect(cornerRadius: 8))
         .help("Chats von \(agent.name)")
     }
 
@@ -264,20 +291,20 @@ struct ChatView: View {
                         .fontWeight(.medium)
                 }
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.muted)
                     .rotationEffect(.degrees(pickerOpen ? 180 : 0))
             }
             .lineLimit(1)
             .fixedSize()
-            .font(.system(size: 13.5, weight: .semibold))
+            .font(.system(size: 14, weight: .medium))
             .padding(.horizontal, style == .icon ? 10 : 12)
-            .frame(height: 36)
+            .frame(height: 32)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .animation(.spring(duration: 0.25, bounce: 0), value: pickerOpen)
+        .raised(in: .rect(cornerRadius: 8))
+        .animation(Theme.easeEnter, value: pickerOpen)
         .popover(isPresented: $pickerOpen, arrowEdge: .bottom) {
             ModelPickerView(agent: agent)
         }
@@ -299,7 +326,7 @@ struct ChatView: View {
     private var showSummaryOffer: Bool {
         guard canSummarize, let chat = currentChat, AgentRuntime.needsSummary(chat, agent: agent) else { return false }
         if let dismissed = summaryOfferDismissed, dismissed.chat == chat.id, chat.estimatedTokens < dismissed.tokens + 50_000 { return false }
-        return runtime.errors[agent.id] == nil && runtime.approvals[agent.id] == nil
+        return runtime.errors[agent.id] == nil && runtime.approvals[agent.id] == nil && runtime.plans[agent.id] == nil
     }
 
     private func summarizeChat() {
@@ -324,16 +351,16 @@ struct ChatView: View {
                         .frame(width: max(3, 38 * CGFloat(contextPercent) / 100), height: 6)
                 }
             Text(contextLabel)
-                .fontWeight(.semibold)
+                .fontWeight(.medium)
                 .foregroundStyle(Theme.text)
         }
-        .font(.system(size: 12.5))
+        .font(.system(size: 13))
         .foregroundStyle(Theme.secondary)
         .lineLimit(1)
         .fixedSize()
         .padding(.horizontal, 12)
-        .frame(height: 36)
-        .glassEffect(.regular, in: .capsule)
+        .frame(height: 32)
+        .raised(in: .rect(cornerRadius: 8))
         .help("Kontext: wie voll das Gedächtnis dieses Chats ist (\(contextLabel)). Rechtsklick zum Zusammenfassen.")
         .contextMenu {
             Button("Chat jetzt zusammenfassen", systemImage: "text.append", action: summarizeChat)
@@ -355,17 +382,17 @@ struct ChatView: View {
             Image(systemName: fraction >= 1 ? "exclamationmark.octagon.fill" : (fraction >= Budget.warnAt ? "exclamationmark.triangle.fill" : "dollarsign.circle"))
                 .foregroundStyle(Budget.color(for: fraction))
             Text("\(spent) $")
-                .fontWeight(.semibold)
+                .fontWeight(.medium)
                 .foregroundStyle(Theme.text)
             if !compact { Text("/ \(limit) $") }
         }
-        .font(.system(size: 12.5))
+        .font(.system(size: 13))
         .foregroundStyle(Theme.secondary)
         .lineLimit(1)
         .fixedSize()
         .padding(.horizontal, 12)
-        .frame(height: 36)
-        .glassEffect(.regular, in: .capsule)
+        .frame(height: 32)
+        .raised(in: .rect(cornerRadius: 8))
         .help(fraction >= 1 ? "Monatsbudget erreicht – neue Anfragen sind gestoppt" : "Verbrauch diesen Monat / Budget (\(Int(fraction * 100)) %)")
     }
 
@@ -382,7 +409,13 @@ struct ChatView: View {
                         MessageRow(message: message, agent: agent) {
                             proxy.scrollTo("bottom", anchor: .bottom)
                         }
+                            .environment(\.useVideoInStudio, hasVideoStudio && !busy ? { studioVideo = StudioPrefill(url: $0, mode: $1) } : nil)
+                            .environment(\.useTextInVoiceStudio, hasVoiceStudio ? { draft = $0; voice.mode = .record } : nil)
                             .id(message.id)
+                            .transition(slideIn)
+                    }
+                    if busy, let team = runtime.teams[agent.id], team.phase != .planning {
+                        TeamProgressCard(team: team)
                             .transition(slideIn)
                     }
                     if busy {
@@ -392,7 +425,7 @@ struct ChatView: View {
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 // Keyed on the count only, so streaming text growth isn't animated.
-                .animation(.spring(duration: 0.3, bounce: 0), value: messages.count)
+                .animation(Theme.easeEnter, value: messages.count)
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 24)
@@ -404,10 +437,10 @@ struct ChatView: View {
             .id(currentChat?.id)
             .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: messages.count) {
-                withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                withAnimation(reduceMotion ? nil : Theme.easeEnter) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: activity) {
-                withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                withAnimation(reduceMotion ? nil : Theme.easeEnter) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: messages.last?.text.count) {
                 // Follow the streaming answer without animating every delta.
@@ -422,8 +455,9 @@ struct ChatView: View {
         let helper = helpers.first
         let actor = helper ?? agent
         let mood = runtime.activity[actor.id] ?? .thinking
+        let waitingForMe = runtime.approvals[agent.id] != nil || runtime.plans[agent.id] != nil
         let what: String = {
-            if runtime.approvals[agent.id] != nil { return String(localized: "wartet auf deine Freigabe") }
+            if waitingForMe { return String(localized: "wartet auf deine Freigabe") }
             if helpers.count > 1 { return String(localized: "arbeiten gleichzeitig an ihren Aufträgen …") }
             if let step = runtime.step[actor.id], mood == .tool || helper != nil { return step }
             switch mood {
@@ -442,35 +476,40 @@ struct ChatView: View {
             VStack(alignment: .leading, spacing: 2) {
                 if helpers.count > 1 {
                     Text("\(ListFormatter.localizedString(byJoining: helpers.map(\.name))) arbeiten für \(agent.name)")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.text)
                 } else if let helper {
                     Text("\(helper.name) arbeitet für \(agent.name)")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.text)
                 }
-                Text(what)
-                    .font(.system(size: helper == nil ? 14 : 12.5))
-                    .foregroundStyle(Theme.muted)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .contentTransition(.opacity)
-                    .animation(.easeOut(duration: 0.2), value: what)
+                HStack(alignment: .center, spacing: 7) {
+                    // The dots replace the trailing ellipsis; waiting for approval isn't loading.
+                    Text(waitingForMe || !what.hasSuffix(" …") ? what : String(what.dropLast(2)))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .contentTransition(.opacity)
+                        .animation(.easeOut(duration: 0.2), value: what)
+                    if !waitingForMe {
+                        AILoader(variant: helpers.count > 1 ? .grid : .dots, size: helpers.count > 1 ? 3.5 : 4)
+                    }
+                }
+                .font(.system(size: helper == nil ? 14 : 12.5))
+                .foregroundStyle(Theme.muted)
             }
             Spacer(minLength: 12)
             if let start = runtime.startedAt[agent.id] ?? runtime.startedAt[actor.id] {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text(Self.elapsed(since: start, now: context.date))
-                        .font(.system(size: 12, weight: .medium).monospacedDigit())
-                        .foregroundStyle(Theme.faint)
+                        .font(.figure(12))
+                        .foregroundStyle(Theme.muted)
                 }
                 .help("Arbeitet seit \(start.formatted(date: .omitted, time: .shortened)) – ⌘. stoppt")
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.035)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(actor.color.opacity(0.25)))
+        .card()
         .accessibilityElement(children: .combine)
     }
 
@@ -484,11 +523,11 @@ struct ChatView: View {
 
     private var emptyHint: some View {
         VStack(spacing: 12) {
-            GhostView(agent: agent, mood: .idle, size: 72)
+            GhostView(agent: agent, mood: .idle, size: 72, gaze: true)
                 .padding(.bottom, 6)
             Text("Neuer Chat mit \(agent.name)")
-                .font(.display(18, .heavy))
-                .foregroundStyle(Theme.textStrong)
+                .font(.display(18, .medium))
+                .foregroundStyle(Theme.text)
             Text(agent.systemPrompt.isEmpty ? agent.role : agent.systemPrompt)
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.muted)
@@ -503,8 +542,16 @@ struct ChatView: View {
     // MARK: Composer
 
     private var composer: some View {
-        let canSend = !busy && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty || !images.isEmpty)
+        let canSend = recordsVoice ? voice.canRecord(draft)
+            : !busy && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty || !images.isEmpty)
         return VStack(spacing: 8) {
+            if let plan = runtime.plans[agent.id], let team = runtime.teams[agent.id] {
+                PlanCard(plan: plan, team: team, hold: { runtime.holdPlan(agent.id, $0) }) { decision in
+                    runtime.decidePlan(agent.id, decision)
+                    if decision == .adjust { composerFocused = true }
+                }
+                .transition(slideIn)
+            }
             if let approval = runtime.approvals[agent.id] {
                 ApprovalCard(approval: approval, agent: approval.actor) { runtime.decide(agent.id, $0) }
                     .transition(slideIn)
@@ -519,6 +566,19 @@ struct ChatView: View {
             if let error = runtime.errors[agent.id] {
                 errorBanner(error)
                     .transition(slideIn)
+            }
+            if hasVideoStudio {
+                if let job = runtime.videoJobs[agent.id] {
+                    VideoProgressBar(job: job) { runtime.stop(agent.id) }
+                        .transition(slideIn)
+                } else {
+                    VideoStudioPanel(agent: agent, note: draft, disabled: busy, prefill: $studioVideo, references: $studioReferences,
+                                     chatVideos: chatVideos) { order, model in
+                        sendStudio(order, model: model)
+                    }
+                    .id(agent.id)
+                    .transition(slideIn)
+                }
             }
             if showSummaryOffer {
                 summaryOffer
@@ -536,110 +596,194 @@ struct ChatView: View {
                     .lineLimit(2)
                     .truncationMode(.head)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, 20)
+                    .transition(.opacity)
+            }
+            if hasVideoStudio, let query = mentionQuery {
+                let matching = studioReferences.filter { $0.matches(query.text) }
+                if !matching.isEmpty {
+                    MentionSuggestions(references: matching, selected: min(query.selected, matching.count - 1)) { mentionPick = $0 }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                        .transition(.opacity.combined(with: .offset(y: 6)))
+                }
+            }
+            VStack(alignment: .leading, spacing: 0) {
+            if hasVoiceStudio, VoiceStudioStatus.isShown(voice) {
+                VoiceStudioStatus(session: voice)
                     .transition(.opacity)
             }
             HStack(alignment: .bottom, spacing: 6) {
                 if dictation.isListening {
                     VoiceWaves(levels: dictation.levels, color: agent.color)
-                        .frame(height: 36)
+                        .frame(height: 32)
                         .padding(.leading, 12)
                         .contentShape(Rectangle())
                         .onTapGesture { dictation.stop() }
                         .help("Tippen, um das Diktat zu beenden")
                         .accessibilityLabel("Sprachwellen – Diktat läuft")
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
-                } else {
-                    TextField(busy ? "\(agent.name) arbeitet … ⌘. stoppt" : "Nachricht an \(agent.name) – ⇧↩ für neue Zeile",
-                              text: $draft, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 14.5))
-                        .lineLimit(1...10)
-                        .focused($composerFocused)
-                        .onSubmit(send)
-                        .disabled(busy)
-                        .opacity(busy ? 0.45 : 1)
-                        .padding(.leading, 12)
-                        .padding(.vertical, 9)
+                } else if hasVideoStudio {
+                    // "@Video", "@Person 1" … point at the studio's files; hovering one shows it.
+                    MentionTextEditor(text: $draft,
+                                      placeholder: busy ? "\(agent.name) arbeitet … ⌘. stoppt" : "Nachricht an \(agent.name) – @ für Referenzen, ⇧↩ für neue Zeile",
+                                      references: studioReferences, disabled: busy,
+                                      query: $mentionQuery, pick: $mentionPick, onSubmit: send)
                         .transition(.opacity)
-                }
-
-                Button { importing = true } label: {
-                    Image(systemName: "paperclip")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Theme.muted)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Bilder oder Dateien anhängen – Bilder kannst du auch mit ⌘V einfügen")
-                .disabled(busy)
-                .opacity(busy ? 0.4 : 1)
-                .accessibilityLabel("Dateien anhängen")
-                micButton
-
-                if busy {
-                    Button {
-                        runtime.stop(agent.id)
-                    } label: {
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Color(hex: "#111111"))
-                            .frame(width: 36, height: 36)
-                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.text))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressableStyle())
-                    .keyboardShortcut(".", modifiers: .command)
-                    .help("Antwort stoppen (⌘.)")
-                    .accessibilityLabel("Antwort stoppen")
-                    .transition(.scale(scale: 0.9).combined(with: .opacity))
                 } else {
-                    Button(action: send) {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(canSend ? Color(hex: "#111111") : Theme.faint)
-                            .frame(width: 36, height: 36)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(canSend ? agent.color : Color.white.opacity(0.1))
-                            )
-                            .contentShape(Rectangle())
+                    // Grows up to about ten lines, then scrolls (wheel, trackpad, scroll bar); typing keeps the end in view.
+                    ScrollViewReader { composerScroll in
+                    ScrollView(.vertical) {
+                        TextField(placeholder, text: $draft, axis: .vertical)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 15))
+                            .focused($composerFocused)
+                            .onSubmit(send)
+                            .disabled(composerLocked)
+                            .opacity(composerLocked ? 0.45 : 1)
+                            .padding(.leading, 12)
+                            .padding(.trailing, 4)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Color.clear.frame(height: 0).id("composerEnd")
                     }
-                    .buttonStyle(PressableStyle())
-                    .disabled(!canSend)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .accessibilityLabel("Senden")
-                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: 216)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onChange(of: draft) { old, new in
+                        // Typing or pasting at the end keeps the end in view; edits further up leave the view alone.
+                        guard new.count > old.count, new.hasPrefix(old) else { return }
+                        DispatchQueue.main.async { composerScroll.scrollTo("composerEnd", anchor: .bottom) }
+                    }
+                    }
+                    .transition(.opacity)
                 }
+
+                if !hasVoiceStudio {
+                    composerButtons(canSend: canSend)
+                }
+            }
+            if hasVoiceStudio {
+                VoiceStudioBar(session: voice, text: draft) {
+                    composerButtons(canSend: canSend)
+                }
+                .padding(.top, 4)
+            }
             }
             .padding(6)
-            .glassEffect(.regular, in: .rect(cornerRadius: 20))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .raised(in: .rect(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color.black.opacity(busy ? 0.18 : 0)).allowsHitTesting(false))
-            .animation(.spring(duration: 0.25, bounce: 0), value: canSend)
-            .animation(.spring(duration: 0.25, bounce: 0), value: busy)
-            .animation(.spring(duration: 0.3, bounce: 0), value: dictation.isListening)
+            .animation(Theme.easeEnter, value: canSend)
+            .animation(Theme.easeEnter, value: busy)
+            .animation(Theme.easeEnter, value: dictation.isListening)
             .animation(.easeOut(duration: 0.2), value: cleaningDictation)
 
-            HStack(spacing: 6) {
-                ProviderLogo(provider: ModelCatalog.provider(for: agent.modelID), size: 12)
-                Text("\(ModelCatalog.displayName(for: agent.modelID)) · \(agent.effort.label)")
+            if recordsVoice {
+                Text(voiceFooter)
+                    .font(.system(size: 12).monospacedDigit())
+                    .foregroundStyle(Theme.muted)
+            } else {
+                HStack(spacing: 6) {
+                    ProviderLogo(provider: ModelCatalog.provider(for: agent.modelID), size: 12)
+                    Text("\(ModelCatalog.displayName(for: agent.modelID)) · \(agent.effort.label)")
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.muted)
             }
-            .font(.system(size: 11.5))
-            .foregroundStyle(Theme.faint)
         }
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24)
-        .padding(.top, 10)
-        .padding(.bottom, 18)
-        .animation(.spring(duration: 0.3, bounce: 0), value: runtime.errors[agent.id])
-        .animation(.spring(duration: 0.3, bounce: 0), value: showSummaryOffer)
-        .animation(.spring(duration: 0.3, bounce: 0), value: runtime.approvals[agent.id]?.id)
-        .animation(.spring(duration: 0.3, bounce: 0), value: attachments)
-        .animation(.spring(duration: 0.3, bounce: 0), value: images)
+        .padding(.top, 12)
+        .padding(.bottom, 16)
+        .animation(Theme.easeEnter, value: runtime.errors[agent.id])
+        .animation(Theme.easeEnter, value: showSummaryOffer)
+        .animation(Theme.easeEnter, value: runtime.approvals[agent.id]?.id)
+        .animation(Theme.easeEnter, value: runtime.plans[agent.id]?.id)
+        .animation(Theme.easeEnter, value: attachments)
+        .animation(Theme.easeEnter, value: images)
+        .animation(Theme.easeEnter, value: runtime.videoJobs[agent.id] != nil)
+        .animation(Theme.easeEnter, value: voice.recording)
+        .animation(Theme.easeEnter, value: voice.mode)
+        .task(id: agent.id) { if hasVoiceStudio { voice.load(agent) } }
     }
+
+    /// Under a voice agent's composer: what ↩ will do.
+    private var voiceFooter: String {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let local = String(localized: "\(voice.model.name) auf deinem Mac · gratis")
+        guard !text.isEmpty else { return local }
+        return String(localized: "\(text.count) Zeichen · etwa \(Int(voice.estimate(for: text).rounded(.up))) s · ") + local
+    }
+
+    /// Attach, dictate, send/stop. In a voice agent's "Einsprechen" mode, send records and stop cancels the recording.
+    @ViewBuilder
+    private func composerButtons(canSend: Bool) -> some View {
+        if !recordsVoice {
+            Button { importing = true } label: {
+                Image(systemName: "paperclip")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Bilder oder Dateien anhängen – Bilder kannst du auch mit ⌘V einfügen")
+            .disabled(busy)
+            .opacity(busy ? 0.4 : 1)
+            .accessibilityLabel("Dateien anhängen")
+        }
+        micButton
+
+        if recordsVoice ? voice.recording : busy {
+            Button {
+                if recordsVoice { voice.cancel() } else { runtime.stop(agent.id) }
+            } label: {
+                Image(systemName: "stop.fill")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 32, height: 32)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.primaryFill))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle())
+            .keyboardShortcut(".", modifiers: .command)
+            .help(recordsVoice ? "Aufnahme abbrechen (⌘.)" : "Antwort stoppen (⌘.)")
+            .accessibilityLabel(recordsVoice ? "Aufnahme abbrechen" : "Antwort stoppen")
+            .transition(.scale(scale: 0.9).combined(with: .opacity))
+        } else {
+            Button(action: send) {
+                Image(systemName: recordsVoice ? "waveform" : "arrow.up")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(canSend ? Theme.ink : Theme.muted)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 32, height: 32)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(canSend ? Theme.accent : Theme.raisedHover)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle())
+            .disabled(!canSend)
+            .keyboardShortcut(.return, modifiers: .command)
+            .help(recordsVoice ? String(localized: "Mit \(voice.voice.name) einsprechen (↩)") : String(localized: "Senden (↩)"))
+            .accessibilityLabel(recordsVoice ? "Einsprechen" : "Senden")
+            .transition(.scale(scale: 0.9).combined(with: .opacity))
+        }
+    }
+
+    private var placeholder: String {
+        if recordsVoice {
+            return voice.installed ? String(localized: "Text zum Einsprechen – ↩ spricht ein, ⇧↩ neue Zeile")
+                : String(localized: "Text zum Einsprechen")
+        }
+        return busy ? String(localized: "\(agent.name) arbeitet … ⌘. stoppt") : String(localized: "Nachricht an \(agent.name) – ⇧↩ für neue Zeile")
+    }
+
+    /// The text field is locked while the agent works, except when it's text to record.
+    private var composerLocked: Bool { busy && !recordsVoice }
 
     private var imageChips: some View {
         ScrollView(.horizontal) {
@@ -652,7 +796,7 @@ struct ChatView: View {
                                 try? FileManager.default.removeItem(at: url)
                             } label: {
                                 Image(systemName: "xmark")
-                                    .font(.system(size: 8, weight: .bold))
+                                    .font(.system(size: 8, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .frame(width: 18, height: 18)
                                     .background(Circle().fill(Color.black.opacity(0.7)))
@@ -739,7 +883,7 @@ struct ChatView: View {
                         Button {
                             attachments.removeAll { $0 == path }
                         } label: {
-                            Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                            Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Anhang entfernen")
@@ -748,7 +892,7 @@ struct ChatView: View {
                     .foregroundStyle(Theme.secondary)
                     .padding(.horizontal, 10)
                     .frame(height: 28)
-                    .glassEffect(.regular, in: .capsule)
+                    .raised(in: .rect(cornerRadius: 8))
                 }
             }
         }
@@ -797,28 +941,27 @@ struct ChatView: View {
             if error.needsKey {
                 SettingsLink { Text("Einstellungen") }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.accentSoft)
             } else if currentChat?.sortedMessages.last?.role == .user {
                 Button("Nochmal") { retry() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.accentSoft)
             }
             Button {
                 runtime.clearError(agent.id)
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.muted)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Hinweis schließen")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.error.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.error.opacity(0.3)))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .card()
     }
 
     private var summaryOfferText: String {
@@ -833,7 +976,7 @@ struct ChatView: View {
     private var summaryOffer: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: "text.append")
-                .foregroundStyle(Theme.waiting)
+                .foregroundStyle(Theme.secondary)
             Text(summaryOfferText)
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.text)
@@ -841,22 +984,21 @@ struct ChatView: View {
             Spacer(minLength: 8)
             Button("Zusammenfassen", action: summarizeChat)
                 .buttonStyle(.plain)
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.accentSoft)
             Button {
                 if let chat = currentChat { summaryOfferDismissed = (chat.id, chat.estimatedTokens) }
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.muted)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Hinweis schließen")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.waiting.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.waiting.opacity(0.25)))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .card()
     }
 
     /// Dictation: tap to talk, tap again (or pause 2.5 s) to stop. Pulses with the voice level.
@@ -875,7 +1017,7 @@ struct ChatView: View {
                     .foregroundStyle(on ? agent.color : Theme.muted)
                     .contentTransition(.symbolEffect(.replace))
             }
-            .frame(width: 36, height: 36)
+            .frame(width: 32, height: 32)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -952,7 +1094,7 @@ struct ChatView: View {
         .font(.system(size: 12))
         .foregroundStyle(Theme.muted)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 20)
     }
 
     // MARK: Actions
@@ -967,6 +1109,12 @@ struct ChatView: View {
 
     private func send() {
         dictation.stop()
+        if recordsVoice {
+            voice.record(draft, workspace: agent.workspace) { file, name, model, text in
+                addRecording(file, voice: name, engine: model, text: text)
+            }
+            return
+        }
         var text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty || !images.isEmpty, !busy else { return }
         if !attachments.isEmpty {
@@ -989,6 +1137,40 @@ struct ChatView: View {
         runtime.respond(agent: agent, chat: chat, context: context)
     }
 
+    /// "Generieren" in the video studio: one message with everything the agent needs, then the progress bar takes over.
+    private func sendStudio(_ order: VideoStudio.Order, model: VideoStudio.Model) {
+        dictation.stop()
+        guard !busy else { return }
+        let chat = currentChat ?? newChat()
+        let message = Message(role: .user, text: VideoStudio.prompt(for: order, model: model))
+        message.detail = VideoStudio.detail(for: order)
+        context.insert(message)
+        message.chat = chat
+        chat.updatedAt = .now
+        if chat.title == "Neuer Chat" {
+            chat.title = order.note.isEmpty ? String(localized: "Video mit \(model.name)") : String(order.note.prefix(40))
+        }
+        draft = ""
+        try? context.save()
+        runtime.beginVideoJob(agent.id, model: model)
+        if runtime.respond(agent: agent, chat: chat, context: context) == nil { runtime.cancelVideoJob(agent.id) }
+    }
+
+    /// A recording from the voice studio: a voice note in the chat (the agent's history skips it).
+    private func addRecording(_ file: URL, voice: String, engine: String, text: String) {
+        let chat = currentChat ?? newChat()
+        let row = Message(role: .tool, text: String(localized: "Eingesprochen mit \(voice) · \(engine)"))
+        row.icon = "waveform"
+        row.detail = text
+        row.imageURLs = [file]
+        context.insert(row)
+        row.chat = chat
+        chat.updatedAt = .now
+        if chat.title == "Neuer Chat" { chat.title = String(text.prefix(40)) }
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
+        try? context.save()
+    }
+
     private func takeRequestedChat() {
         guard let id = AppRouter.shared.openChatID, agent.chats.contains(where: { $0.id == id }) else { return }
         chatID = id
@@ -1008,12 +1190,13 @@ struct MessageRow: View {
     var onGrow: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var fades = WordFades()
+    @Environment(\.useTextInVoiceStudio) private var useTextInVoiceStudio
     /// Tool rows: diff or command output unfolded.
     @State private var showDetail = false
 
     private var meta: String? {
         guard let id = message.modelID else { return nil }
-        var parts = [(message.autoRouted ? "✨ " : "") + ModelCatalog.displayName(for: id)]
+        var parts = [(message.autoRouted ? "Auto · " : "") + ModelCatalog.displayName(for: id)]
         if message.costUSD > 0 {
             let cost = message.costUSD < 0.001 ? "< 0,001" : message.costUSD.formatted(.number.precision(.significantDigits(1...2)))
             parts.append(cost + " $")
@@ -1046,12 +1229,38 @@ struct MessageRow: View {
                         }
                     }
                 }
-                if !message.text.isEmpty { userBubble }
+                if let order = VideoStudio.order(fromDetail: message.detail) {
+                    StudioOrderCard(order: order, workspace: agent.workspace)
+                } else if !message.text.isEmpty {
+                    userBubble
+                }
             }
         case .tool:
             VStack(alignment: .leading, spacing: 6) {
                 toolCapsule
-                if showDetail, !message.detail.isEmpty {
+                if !message.imagesRaw.isEmpty {
+                    let urls = message.imageURLs
+                    let audio = urls.filter(Waveform.isAudio)
+                    if audio.count < urls.count {
+                        // show_images: a gallery; `detail` holds the captions, one per line.
+                        ImageGallery(urls: urls.filter { !Waveform.isAudio($0) }, captions: message.detail.components(separatedBy: "\n"))
+                            .padding(.leading, 42)
+                            .padding(.top, 16)
+                            .padding(.bottom, 4)
+                    }
+                    if !audio.isEmpty {
+                        // Voiceovers and other audio: messenger-style voice notes.
+                        VoiceNoteList(urls: audio)
+                            .padding(.leading, 42)
+                            .padding(.top, 10)
+                            .padding(.bottom, 4)
+                    }
+                } else if let cards = ResultCards.from(detail: message.detail) {
+                    ResultCardGrid(cards: cards)
+                        .padding(.leading, 42)
+                        .padding(.top, 16)
+                        .padding(.bottom, 4)
+                } else if showDetail, !message.detail.isEmpty {
                     DiffText(text: message.detail, maxHeight: 280)
                         .padding(.leading, 42)
                         .padding(.top, 6)
@@ -1069,13 +1278,13 @@ struct MessageRow: View {
     private var summaryRow: some View {
         VStack(spacing: 10) {
             Button {
-                withAnimation(.spring(duration: 0.3, bounce: 0)) { showDetail.toggle() }
+                withAnimation(Theme.easeEnter) { showDetail.toggle() }
             } label: {
                 HStack(spacing: 10) {
-                    Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
+                    Rectangle().fill(Theme.hairline).frame(height: 1)
                     HStack(spacing: 6) {
                         Image(systemName: "text.append")
-                            .foregroundStyle(agent.color)
+                            .foregroundStyle(Theme.muted)
                         Text("Chat zusammengefasst")
                             .foregroundStyle(Theme.secondary)
                         if let meta {
@@ -1083,14 +1292,14 @@ struct MessageRow: View {
                                 .foregroundStyle(Theme.faint)
                         }
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .bold))
+                            .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(Theme.faint)
                             .rotationEffect(.degrees(showDetail ? 90 : 0))
                     }
                     .font(.system(size: 12))
                     .lineLimit(1)
                     .fixedSize()
-                    Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
+                    Rectangle().fill(Theme.hairline).frame(height: 1)
                 }
                 .contentShape(Rectangle())
             }
@@ -1098,9 +1307,8 @@ struct MessageRow: View {
             .help(String(localized: "Ältere Nachrichten oben zählen nicht mehr zum Kontext. Klicken, um die Zusammenfassung zu lesen."))
             if showDetail {
                 MarkdownText(text: message.text)
-                    .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.04)))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+                    .padding(16)
+                    .card()
                     .transition(.opacity)
             }
         }
@@ -1111,27 +1319,28 @@ struct MessageRow: View {
             HStack {
                 Spacer(minLength: 80)
                 Text(markdown)
-                    .font(.system(size: 14.5))
+                    .font(.system(size: 15))
                     .lineSpacing(2)
                     .foregroundStyle(Theme.text)
                     .textSelection(.enabled)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     .background(
-                        UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18, style: .continuous)
-                            .fill(Color.white.opacity(0.08))
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Theme.raised)
                     )
                     .overlay(
-                        UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Theme.hairline, lineWidth: 1)
                     )
             }
     }
 
     private var toolCapsule: some View {
-        Button {
-            guard !message.detail.isEmpty else { return }
-            withAnimation(.spring(duration: 0.25, bounce: 0)) { showDetail.toggle() }
+        let expandable = !message.detail.isEmpty && message.imagesRaw.isEmpty && !message.detail.hasPrefix(ResultCards.marker)
+        return Button {
+            guard expandable else { return }
+            withAnimation(Theme.easeEnter) { showDetail.toggle() }
         } label: {
             HStack(spacing: 8) {
                 if message.icon.hasPrefix("ghost:") {
@@ -1140,30 +1349,30 @@ struct MessageRow: View {
                         .frame(width: 18, height: 18)
                 } else {
                     Image(systemName: message.icon.isEmpty ? "wrench.and.screwdriver" : message.icon)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(agent.color)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
                         .frame(width: 18)
                 }
                 Text(message.text)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 13))
                     .foregroundStyle(Theme.secondary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                if !message.detail.isEmpty {
+                if expandable {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(Theme.faint)
                         .rotationEffect(.degrees(showDetail ? 90 : 0))
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(Capsule().fill(Color.white.opacity(0.05)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.08)))
-            .contentShape(Capsule())
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
-        .help(message.detail.isEmpty ? "" : String(localized: "Details zeigen"))
+        .help(expandable ? String(localized: "Details zeigen") : "")
         .padding(.leading, 42)
         .padding(.vertical, -8)
     }
@@ -1181,9 +1390,20 @@ struct MessageRow: View {
                     if let meta {
                         HStack(spacing: 8) {
                             Text(meta)
-                                .font(.system(size: 11.5))
+                                .font(.system(size: 12))
                                 .foregroundStyle(Theme.faint)
                             SpeakButton(message: message, voice: agent.voiceID, rate: agent.speechRate)
+                            if let useTextInVoiceStudio {
+                                Button {
+                                    useTextInVoiceStudio(Notifier.plain(message.text))
+                                } label: {
+                                    Label("Ins Studio", systemImage: "waveform.badge.mic")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(Theme.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Text ins Eingabefeld übernehmen, um ihn im Voice-Studio einzusprechen")
+                            }
                         }
                     }
                 }
@@ -1197,7 +1417,8 @@ extension MessageRow {
     private var revealingText: some View {
         let full = markdown
         let total = full.characters.count
-        return TimelineView(.animation) { timeline in
+        // 30 fps is plenty for word fades and keeps long read-alouds cheap.
+        return TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
             let shown = Self.wordEnd(in: full, near: Int(Speaker.shared.revealFraction(for: message.id) * Double(total)))
             Group {
                 if shown == 0 {
@@ -1207,7 +1428,7 @@ extension MessageRow {
                         .foregroundStyle(Theme.text)
                 }
             }
-            .font(.system(size: 14.5))
+            .font(.system(size: 15))
             .lineSpacing(3)
             .onChange(of: shown) { onGrow() }
         }
@@ -1298,8 +1519,8 @@ struct ApprovalCard: View {
                     .frame(width: 38, height: 38)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(approval.title)
-                        .font(.display(14.5, .heavy))
-                        .foregroundStyle(Theme.textStrong)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.text)
                     Text(approval.detail)
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(Theme.secondary)
@@ -1320,14 +1541,13 @@ struct ApprovalCard: View {
                         .help("\(agent.name) darf das ab jetzt ohne Nachfrage (im Agent-Editor umstellbar).")
                 }
                 Button("Erlauben") { decide(.allow) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.primary)
                     .keyboardShortcut(.return, modifiers: [.command, .shift])
             }
             .controlSize(.regular)
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.waiting.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.waiting.opacity(0.35)))
+        .padding(16)
+        .card(radius: 14)
         .accessibilityElement(children: .contain)
     }
 }
@@ -1346,7 +1566,8 @@ private struct SpeakButton: View {
         } label: {
             Group {
                 if on, speaker.preparing {
-                    ProgressView().controlSize(.mini)
+                    AILoader(size: 3)
+                        .foregroundStyle(Theme.accentSoft)
                 } else {
                     Image(systemName: on ? "stop.circle.fill" : "speaker.wave.2")
                         .font(.system(size: 11, weight: .medium))
@@ -1392,7 +1613,7 @@ struct DiffText: View {
     var body: some View {
         ScrollView([.vertical, .horizontal]) {
             Text(styled)
-                .font(.system(size: 11.5, design: .monospaced))
+                .font(.system(size: 12, design: .monospaced))
                 .lineSpacing(1.5)
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1402,7 +1623,7 @@ struct DiffText: View {
         .frame(maxHeight: maxHeight)
         .fixedSize(horizontal: false, vertical: true)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.3)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline))
     }
 }
 
@@ -1434,7 +1655,7 @@ struct ImageThumb: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.12)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline))
         .task(id: url) {
             let path = url.path
             let maxSide = max(size.width, size.height) * 2
@@ -1469,7 +1690,7 @@ struct MarkdownText: View {
                 switch block {
                 case .text(let part):
                     Text(Self.inline(part))
-                        .font(.system(size: 14.5))
+                        .font(.system(size: 15))
                         .lineSpacing(3)
                         .foregroundStyle(Theme.text)
                         .textSelection(.enabled)
@@ -1603,7 +1824,7 @@ struct MarkdownTable: View {
                 }
                 Rectangle().fill(Color.white.opacity(0.18)).frame(height: 1)
                 ForEach(rows.indices, id: \.self) { index in
-                    if index > 0 { Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1) }
+                    if index > 0 { Rectangle().fill(Theme.hairline).frame(height: 1) }
                     GridRow {
                         ForEach(rows[index].indices, id: \.self) { column in
                             cell(rows[index][column], bold: false, column: column, shade: index % 2 == 1 ? 0.025 : 0)
@@ -1673,7 +1894,7 @@ struct CodeBlock: View {
             } else {
                 ScrollView(.horizontal) {
                     Text(code)
-                        .font(.system(size: 12.5, design: .monospaced))
+                        .font(.system(size: 13, design: .monospaced))
                         .lineSpacing(2)
                         .foregroundStyle(Theme.text)
                         .fixedSize(horizontal: true, vertical: true)
@@ -1685,6 +1906,6 @@ struct CodeBlock: View {
         }
         .background(Color.black.opacity(0.3))
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.08)))
+        .overlay(shape.strokeBorder(Theme.hairline))
     }
 }

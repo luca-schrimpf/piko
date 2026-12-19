@@ -2,3 +2,6 @@ build/
 *.xcuserstate
 xcuserdata/
 .DS_Store
+
+# ONNX Runtime binary: fetched by tools/fetch-onnxruntime.sh
+Vendor/

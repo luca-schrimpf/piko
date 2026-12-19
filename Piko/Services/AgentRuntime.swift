@@ -23,6 +23,12 @@ final class AgentRuntime {
     private var browserGranted: Set<UUID> = []
     /// Providers whose credit ran out in this session; ✨ Auto then uses the other one.
     private var exhausted: Set<Provider> = []
+    /// Teams at work (start_team), keyed by the agent whose chat started the run.
+    var teams: [UUID: TeamRun] = [:]
+    /// A team plan waiting for the user's go, keyed like `approvals`.
+    var plans: [UUID: PlanApproval] = [:]
+    /// In-memory store for team helpers (see `scratch`).
+    @ObservationIgnored var scratchContext: ModelContext?
 
     static let maxToolRounds = 12
     static let webSearchPriceUSD = 0.01
@@ -78,7 +84,7 @@ final class AgentRuntime {
         var cancelled = false
     }
 
-    private struct Route {
+    struct Route {
         let provider: Provider
         let apiKey: String
         let modelID: String
@@ -94,7 +100,25 @@ final class AgentRuntime {
     /// When the agent started its current task (drives the timer in the chat).
     private(set) var startedAt: [UUID: Date] = [:]
     /// What the agent is doing right now, e.g. "Bearbeitet app/page.tsx".
-    private(set) var step: [UUID: String] = [:]
+    var step: [UUID: String] = [:]
+    /// A video-studio generation the agent is working on (drives the progress bar above its chat).
+    private(set) var videoJobs: [UUID: VideoJob] = [:]
+
+    /// Called right before the studio's order is answered.
+    func beginVideoJob(_ agentID: UUID, model: VideoStudio.Model) {
+        videoJobs[agentID] = VideoJob(modelName: model.name, typicalSeconds: model.typicalSeconds, started: .now)
+    }
+
+    /// The order could not start (e.g. no sign-in): no bar left hanging.
+    func cancelVideoJob(_ agentID: UUID) { videoJobs[agentID] = nil }
+
+    /// Moves the job on when a tool call shows the next step (never backwards).
+    private func noteVideoStep(_ agentID: UUID, tool: String) {
+        guard var job = videoJobs[agentID], let stage = VideoJob.stage(forTool: tool), stage >= job.stage else { return }
+        if stage == .generating, job.generationStarted == nil { job.generationStarted = .now }
+        job.stage = stage
+        videoJobs[agentID] = job
+    }
 
     /// The helper currently working on a task this agent handed over (Piko → coding agent).
     func helper(of ownerID: UUID) -> UUID? {
@@ -110,6 +134,7 @@ final class AgentRuntime {
         let owner = delegatedBy[agentID] ?? agentID
         for queued in queuedApprovals.removeValue(forKey: owner) ?? [] { queued.resume(.deny) }
         decide(owner, .deny)
+        decidePlan(owner, .cancel)
         tasks[owner]?.cancel()
     }
 
@@ -150,6 +175,7 @@ final class AgentRuntime {
             defer {
                 self.startedAt[agentID] = nil
                 self.step[agentID] = nil
+                self.videoJobs[agentID] = nil
             }
             let (outcome, used) = await self.run(agent: agent, chat: chat, context: context, route: route, owner: agentID)
             self.finish(agent: agent, outcome: outcome, provider: used.provider)
@@ -160,7 +186,7 @@ final class AgentRuntime {
     }
 
     /// Picks provider, key and model (✨ Auto routes on the message) and checks the budget.
-    private func prepare(agent: Agent, text: String, context: ModelContext) -> Result<Route, RuntimeError> {
+    func prepare(agent: Agent, text: String, context: ModelContext) -> Result<Route, RuntimeError> {
         var modelID = ModelCatalog.resolve(agent.modelID)
         var provider = ModelCatalog.provider(for: modelID)
         let auto = agent.modelID == ModelCatalog.autoID
@@ -204,7 +230,7 @@ final class AgentRuntime {
     }
 
     /// Runs the loop; with ✨ Auto, an empty credit balance switches once to the other provider.
-    private func run(agent: Agent, chat: Chat, context: ModelContext, route: Route, owner: UUID) async -> (Outcome, Route) {
+    func run(agent: Agent, chat: Chat, context: ModelContext, route: Route, owner: UUID) async -> (Outcome, Route) {
         var route = route
         var outcome = await loop(agent: agent, chat: chat, context: context, route: route, turns: Self.turns(for: chat), owner: owner)
         if agent.isCoder, !chat.claudeSessionID.isEmpty, !outcome.wroteSomething, !outcome.cancelled,
@@ -256,7 +282,16 @@ final class AgentRuntime {
         let effort = agent.effort
         let webSearch = agent.webSearch
         let coder = agent.isCoder && provider == .claudeCode
-        let tools = coder ? [CodingTools.permissionSpec] + (agent.macAssistant ? MacTools.specs : []) : Self.tools(for: agent)
+        let skills = agent.skills
+        // Outside connections (Higgsfield …) only reach Claude Code; other providers don't get them.
+        let connections = provider == .claudeCode ? agent.activeConnections : []
+        var coderTools: [ToolSpec] = [CodingTools.permissionSpec]
+        if agent.macAssistant { coderTools += MacTools.specs }
+        if !skills.isEmpty { coderTools += SkillTools.specs }
+        // A coding agent can lead too: teams, chains, voiceovers (e.g. a video studio that renders in its project).
+        coderTools += GalleryTools.specs + TeamTools.specs + ChainTools.specs + VoiceoverTools.specs + Orchestrator.specs(for: agent)
+        let connectionTools: [ToolSpec] = connections.isEmpty ? [] : MediaTools.specs + CardTools.specs
+        let tools: [ToolSpec] = (coder ? coderTools : Self.tools(for: agent)) + connectionTools
         let coding = coder ? ClaudeCodeClient.CodingSession(
             project: agent.projectURL!, resume: chat.claudeSessionID.isEmpty ? nil : chat.claudeSessionID,
             newSessionID: UUID().uuidString.lowercased(), acceptEdits: agent.allowWrites,
@@ -275,7 +310,8 @@ final class AgentRuntime {
         var container: String?
         var outcome = Outcome()
 
-        rounds: for _ in 0..<Self.maxToolRounds {
+        let maxRounds = Self.helperIDs.contains(agentID) ? TeamTools.helperRounds : Self.maxToolRounds
+        rounds: for _ in 0..<maxRounds {
             var segment: Message?
             var pending = ""
             var lastFlush = Date.distantPast
@@ -309,6 +345,7 @@ final class AgentRuntime {
                     }
                     let row = self.toolRow(for: call, chat: chat, context: context)
                     self.step[agentID] = row.text
+                    self.noteVideoStep(agentID, tool: call.name)
                     let result = await self.execute(call, row: row, agent: agent, context: context, owner: owner)
                     try? context.save()
                     return result
@@ -328,7 +365,8 @@ final class AgentRuntime {
                 case .claudeCode:
                     ClaudeCodeClient.stream(model: modelID, system: system, turns: turns, agentName: agent.name, effort: effort,
                                             workspace: agent.workspace.root, webSearch: webSearch, mcpConfig: bridge?.config,
-                                            coding: coding, extraDirs: agent.workspace.sharedRoots)
+                                            coding: coding, extraDirs: agent.workspace.sharedRoots,
+                                            readDirs: skills.map(\.folder), connections: connections)
                 }
                 for try await event in events {
                     switch event {
@@ -350,11 +388,20 @@ final class AgentRuntime {
                         end = result
                     case .session(let id):
                         if coder { chat.claudeSessionID = id }
+                    case let .connectionStatus(name, status, tools):
+                        ConnectionLibrary.shared.record(name: name, status: status, tools: tools)
+                    case let .connectionProblem(name, status):
+                        let label = connections.first { $0.name == name }?.label ?? name
+                        errors[agentID] = RuntimeError(message: status == "needs-auth"
+                            ? String(localized: "\(label) ist nicht angemeldet. Links unter „Verbindungen“ auf „Anmelden“ klicken.")
+                            : String(localized: "\(label) ist gerade nicht erreichbar."))
                     case let .externalTool(id, name, inputJSON):
                         flush()
                         segment = nil
                         let input = (try? JSONSerialization.jsonObject(with: Data(inputJSON.utf8))) as? [String: Any] ?? [:]
-                        let summary = CodingTools.summary(tool: name, input: input, project: agent.projectURL)
+                        ConnectionLibrary.shared.noteUse(tool: name)
+                        let summary = MCPConnection.summary(tool: name, input: input, connections: connections)
+                            ?? CodingTools.summary(tool: name, input: input, project: agent.projectURL)
                         let row = Message(role: .tool, text: summary.text)
                         row.icon = summary.icon
                         row.detail = summary.detail
@@ -362,6 +409,7 @@ final class AgentRuntime {
                         row.chat = chat
                         externalRows[id] = row
                         step[agentID] = row.text
+                        noteVideoStep(agentID, tool: name)
                         set(.tool, for: agentID)
                     case let .toolResult(id, output, isError):
                         guard let row = externalRows[id] else { break }
@@ -455,7 +503,14 @@ final class AgentRuntime {
     }
 
     private func toolRow(for call: ToolCall, chat: Chat, context: ModelContext) -> Message {
-        let summary = Orchestrator.handles(call.name) ? Orchestrator.summary(for: call)
+        let summary = TeamTools.handles(call.name) ? TeamTools.summary(for: call)
+            : ChainTools.handles(call.name) ? ChainTools.summary(for: call)
+            : VoiceoverTools.handles(call.name) ? VoiceoverTools.summary(for: call)
+            : Orchestrator.handles(call.name) ? Orchestrator.summary(for: call)
+            : SkillTools.handles(call.name) ? SkillTools.summary(for: call)
+            : GalleryTools.handles(call.name) ? GalleryTools.summary(for: call)
+            : CardTools.handles(call.name) ? CardTools.summary(for: call)
+            : MediaTools.handles(call.name) ? MediaTools.summary(for: call)
             : MacTools.handles(call.name) ? MacTools.summary(for: call)
             : VideoTools.handles(call.name) ? VideoTools.summary(for: call) : AgentTools.summary(for: call)
         let row = Message(role: .tool, text: summary.text)
@@ -470,11 +525,139 @@ final class AgentRuntime {
         let agentID = agent.id
         set(.tool, for: agentID)
 
+        if TeamTools.handles(call.name) {
+            do {
+                return (try await runTeam(call, row: row, agent: agent, context: context, owner: owner), false)
+            } catch is CancellationError {
+                row.text += String(localized: " – abgebrochen")
+                return ("Abgebrochen.", true)
+            } catch {
+                row.text += String(localized: " – nicht geklappt")
+                row.icon = "exclamationmark.triangle"
+                return (error.localizedDescription, true)
+            }
+        }
+
+        if ChainTools.handles(call.name) {
+            do {
+                return (try await runChain(call, row: row, agent: agent, context: context, owner: owner), false)
+            } catch is CancellationError {
+                row.text += String(localized: " – abgebrochen")
+                return ("Abgebrochen.", true)
+            } catch {
+                row.text += String(localized: " – nicht geklappt")
+                row.icon = "exclamationmark.triangle"
+                return (error.localizedDescription, true)
+            }
+        }
+
+        if VoiceoverTools.handles(call.name) {
+            do {
+                let plan = try await VoiceoverTools.plan(call, agent: agent)
+                // Piko's own voices cost nothing: no approval card.
+                if !agent.allowVoiceovers, plan.voice.engine != .local {
+                    let card = VoiceoverTools.approval(for: plan, agentName: agent.name)
+                    let decision = await askApproval(ApprovalRequest(title: card.title, detail: card.detail, preview: card.preview, canAlwaysAllow: true),
+                                                     acting: agent, owner: owner)
+                    switch decision {
+                    case .deny:
+                        row.text += " – abgelehnt"
+                        row.icon = "xmark.circle"
+                        return ("Der Nutzer hat die Aufnahme abgelehnt. Frag nach, was er anders möchte (z. B. andere Stimme oder kürzerer Text).", true)
+                    case .always:
+                        agent.allowVoiceovers = true
+                    case .allow:
+                        break
+                    }
+                    set(.tool, for: agentID)
+                }
+                let (report, cost, files) = try await VoiceoverTools.record(plan, agent: agent) { [weak self] text in
+                    self?.step[agentID] = text
+                }
+                step[agentID] = nil
+                row.costUSD += cost
+                // Shown as voice messages under the tool row (see VoiceNoteList).
+                row.imageURLs = files
+                return (report, false)
+            } catch is CancellationError {
+                row.text += String(localized: " – abgebrochen")
+                return ("Abgebrochen.", true)
+            } catch {
+                step[agentID] = nil
+                row.text += String(localized: " – nicht geklappt")
+                row.icon = "exclamationmark.triangle"
+                return (error.localizedDescription, true)
+            }
+        }
+
         if Orchestrator.handles(call.name) {
             do {
                 return (try await orchestrate(call, row: row, agent: agent, context: context, owner: owner), false)
             } catch {
                 row.text += String(localized: " – nicht geklappt")
+                return (error.localizedDescription, true)
+            }
+        }
+
+        if SkillTools.handles(call.name) {
+            do {
+                return (try SkillTools.run(call, skills: agent.skills, canRunCommands: agent.isCoder), false)
+            } catch {
+                row.text += String(localized: " – nicht geklappt")
+                row.icon = "exclamationmark.triangle"
+                return (error.localizedDescription, true)
+            }
+        }
+
+        if MediaTools.handles(call.name) {
+            if call.name == MediaTools.uploadName, !agent.allowUploads {
+                let card = MediaTools.approval(for: call, workspace: agent.workspace, project: agent.projectURL, agentName: agent.name)
+                let decision = await askApproval(ApprovalRequest(title: card.title, detail: card.detail, preview: card.preview, canAlwaysAllow: true),
+                                                 acting: agent, owner: owner)
+                switch decision {
+                case .deny:
+                    row.text += " – abgelehnt"
+                    row.icon = "xmark.circle"
+                    return ("Der Nutzer hat das abgelehnt. Frag nach, was er stattdessen möchte.", true)
+                case .always:
+                    agent.allowUploads = true
+                case .allow:
+                    break
+                }
+                set(.tool, for: agentID)
+            }
+            do {
+                return (call.name == MediaTools.uploadName
+                        ? try await MediaTools.upload(call, workspace: agent.workspace, project: agent.projectURL)
+                        : try await MediaTools.download(call, workspace: agent.workspace), false)
+            } catch {
+                row.text += String(localized: " – nicht geklappt")
+                row.icon = "exclamationmark.triangle"
+                return (error.localizedDescription, true)
+            }
+        }
+
+        if GalleryTools.handles(call.name) {
+            do {
+                let shown = try GalleryTools.resolve(call, workspace: agent.workspace, project: agent.projectURL)
+                row.imageURLs = shown.urls
+                row.detail = shown.captions.joined(separator: "\n")
+                return (String(localized: "Der Nutzer sieht jetzt \(shown.urls.count) Bild(er)/Video(s) als Galerie im Chat und kann sie anklicken. Nenne die Dateinamen nicht noch einmal einzeln."), false)
+            } catch {
+                row.text += String(localized: " – nicht geklappt")
+                row.icon = "exclamationmark.triangle"
+                return (error.localizedDescription, true)
+            }
+        }
+
+        if CardTools.handles(call.name) {
+            do {
+                let cards = try CardTools.resolve(call)
+                row.detail = cards.detail
+                return (String(localized: "Der Nutzer sieht jetzt \(cards.items.count) Karte(n) mit Vorschau, Preis und Link im Chat. Zähl sie nicht noch einmal als Liste auf; schreib höchstens ein, zwei Sätze dazu, z. B. deine Empfehlung."), false)
+            } catch {
+                row.text += String(localized: " – nicht geklappt")
+                row.icon = "exclamationmark.triangle"
                 return (error.localizedDescription, true)
             }
         }
@@ -577,7 +760,12 @@ final class AgentRuntime {
 
     private func orchestrate(_ call: ToolCall, row: Message, agent: Agent, context: ModelContext, owner: UUID) async throws -> String {
         guard let args = call.arguments else { throw ToolError(String(localized: "Die Argumente waren kein gültiges JSON.")) }
-        let others = ((try? context.fetch(FetchDescriptor<Agent>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []).filter { !$0.isMain }
+        guard Orchestrator.specs(for: agent).contains(where: { $0.name == call.name }) else {
+            throw ToolError(String(localized: "Das darfst du nicht. Der Nutzer kann es im Agenten-Editor unter „Darf Agenten anlegen“ erlauben."))
+        }
+        let everyone = (try? context.fetch(FetchDescriptor<Agent>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
+        // Not the main agent, and not yourself: nobody briefs or asks themselves.
+        let others = everyone.filter { !$0.isMain && $0.id != agent.id }
 
         switch call.name {
         case "list_agents":
@@ -632,6 +820,11 @@ final class AgentRuntime {
             try Task.checkCancellation()
             return answers.joined(separator: "\n\n---\n\n")
 
+        case "list_skills":
+            let skills = SkillLibrary.shared.skills
+            if skills.isEmpty { return "In Pikos Bibliothek sind noch keine Skills. Der Nutzer kann welche unter „Skills“ hinzufügen." }
+            return skills.map { "- \($0.name): \($0.description)" }.joined(separator: "\n")
+
         case "find_folder":
             let query = args["name"] as? String ?? ""
             let hits = await Task.detached { CodingTools.findFolders(query) }.value
@@ -668,6 +861,9 @@ final class AgentRuntime {
             let instructions = (args["instructions"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             var model = args["model"] as? String ?? ModelCatalog.autoID
             if model != ModelCatalog.autoID, ModelCatalog.model(for: model) == nil { model = ModelCatalog.autoID }
+            // The Claude subscription comes first: a Claude API model becomes its Abo variant when that works.
+            model = ModelPick.preferSubscription(model)
+            let (skills, unknownSkills) = SkillLibrary.shared.resolve(args["skills"] as? [String] ?? [])
             guard !name.isEmpty, !role.isEmpty else { throw ToolError(String(localized: "Name und Rolle werden gebraucht.")) }
             let rawProject = (args["project_path"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             var project = ""
@@ -683,12 +879,19 @@ final class AgentRuntime {
                     model = "abo:claude-opus-5-5"
                 }
             }
-            guard !others.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
+            guard !everyone.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
                 throw ToolError("Einen Agenten „\(name)“ gibt es schon.")
             }
             let home = FileManager.default.homeDirectoryForCurrentUser.path
             let projectLine = project.isEmpty ? "" : "\nProjekt: ~" + project.dropFirst(home.count) + "\n(arbeitet dort wie Claude Code; Änderungen und Befehle gibst du frei)"
-            let preview = "Rolle: \(role)\nModell: \(ModelCatalog.displayName(for: model))" + projectLine + (instructions.isEmpty ? "" : "\n\n\(instructions)")
+            let skillLine = skills.isEmpty ? "" : "\nSkills: " + skills.map(\.name).joined(separator: ", ")
+            let leads = args["can_create_agents"] as? Bool ?? false
+            let leadLine = leads ? "\nDarf Agenten anlegen und Skills vergeben" : ""
+            // A conductor's new agents land in its own folder unless it names another.
+            var folderName = (args["folder"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if folderName.isEmpty, !agent.isMain, let own = agent.folder { folderName = own.name }
+            let folderLine = folderName.isEmpty ? "" : "\nOrdner: \(folderName)"
+            let preview = "Rolle: \(role)\nModell: \(ModelCatalog.displayName(for: model))" + projectLine + folderLine + skillLine + leadLine + (instructions.isEmpty ? "" : "\n\n\(instructions)")
             let request = ApprovalRequest(title: String(localized: "\(agent.name) möchte den Agenten „\(name)“ anlegen"), detail: String(localized: "Neuer Agent"), preview: preview, canAlwaysAllow: false)
             guard await askApproval(request, acting: agent, owner: owner) != .deny else {
                 row.text += " – abgelehnt"
@@ -701,13 +904,46 @@ final class AgentRuntime {
                                 modelID: model, sortIndex: (others.map(\.sortIndex).max() ?? 0) + 1)
             created.face = GhostFace.allCases.randomElement() ?? .classic
             created.projectPath = project
+            created.skillIDs = skills.map(\.id)
+            created.canCreateAgents = leads
             if !project.isEmpty { created.accessory = .glasses }
             context.insert(created)
-            let folderName = (args["folder"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if !folderName.isEmpty { created.folder = Self.folder(named: folderName, context: context).folder }
             try? context.save()
             row.icon = "ghost:\(created.colorHex)"
-            return String(localized: "Agent „\(name)“ ist angelegt (\(Orchestrator.describe(created))). Du kannst ihm jetzt mit ask_agent Aufträge geben.")
+            let skillNote = unknownSkills.isEmpty ? "" : " Diese Skills gibt es nicht: \(unknownSkills.joined(separator: ", "))."
+            return String(localized: "Agent „\(name)“ ist angelegt (\(Orchestrator.describe(created))). Du kannst ihm jetzt mit ask_agent Aufträge geben.") + skillNote
+
+        case "give_skills":
+            let name = (args["agent"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            let target: Agent
+            if name.localizedCaseInsensitiveCompare(agent.name) == .orderedSame {
+                target = agent
+            } else if let found = Self.find(name, in: everyone) {
+                target = found
+            } else {
+                throw ToolError("Keinen Agenten „\(name)“ gefunden. Vorhanden: \(everyone.map(\.name).joined(separator: ", ")).")
+            }
+            let (skills, unknown) = SkillLibrary.shared.resolve(args["skills"] as? [String] ?? [])
+            let new = skills.filter { !target.skillIDs.contains($0.id) }
+            guard !new.isEmpty else {
+                let note = unknown.isEmpty ? "" : " Diese Skills gibt es nicht: \(unknown.joined(separator: ", ")). Schau mit list_skills nach."
+                return "\(target.name) hat diese Skills schon – nichts zu tun." + note
+            }
+            let request = ApprovalRequest(title: String(localized: "\(agent.name) möchte \(target.id == agent.id ? "sich selbst" : target.name) Skills geben"),
+                                          detail: String(localized: "Skills anschalten"),
+                                          preview: new.map { "• \($0.name)" + ($0.description.isEmpty ? "" : " – \($0.description)") }.joined(separator: "\n"),
+                                          canAlwaysAllow: false)
+            guard await askApproval(request, acting: agent, owner: owner) != .deny else {
+                row.text += " – abgelehnt"
+                row.icon = "xmark.circle"
+                return String(localized: "Der Nutzer möchte das nicht. Frag nach, was er stattdessen möchte.")
+            }
+            target.skillIDs += new.map(\.id)
+            try? context.save()
+            let note = unknown.isEmpty ? "" : " Diese Skills gibt es nicht: \(unknown.joined(separator: ", "))."
+            let own = target.id == agent.id ? " Sie stehen dir ab der nächsten Nachricht zur Verfügung." : ""
+            return "\(target.name) hat jetzt zusätzlich: \(new.map(\.name).joined(separator: ", ")).\(own)" + note
 
         default:
             throw ToolError("Unbekanntes Werkzeug: \(call.name)")
@@ -996,8 +1232,14 @@ final class AgentRuntime {
 
     /// Piko's own tools for a normal (non-coding) agent.
     static func tools(for agent: Agent) -> [ToolSpec] {
-        AgentTools.specs + (agent.workspace.shared != nil ? AgentTools.sharedSpecs : []) + VideoTools.specs
-            + (agent.macAssistant ? MacTools.specs : []) + (agent.isMain ? Orchestrator.specs : [])
+        // Team helpers only research and take notes: no team of their own, no Mac control, no gallery.
+        if helperIDs.contains(agent.id) {
+            return AgentTools.specs + (agent.skills.isEmpty ? [] : SkillTools.specs)
+        }
+        return AgentTools.specs + (agent.workspace.shared != nil ? AgentTools.sharedSpecs : []) + VideoTools.specs
+            + TeamTools.specs + ChainTools.specs + VoiceoverTools.specs + Orchestrator.specs(for: agent)
+            + (agent.macAssistant ? MacTools.specs : [])
+            + (agent.skills.isEmpty ? [] : SkillTools.specs) + GalleryTools.specs
     }
 
     /// `viaClaudeCode`: "Claude (Abo)" gets Piko's tools through ToolBridge, named mcp__piko__<name>.
@@ -1034,6 +1276,15 @@ final class AgentRuntime {
             Zum Schluss: fasse kurz und verständlich zusammen, was du geändert hast (Dateien), wie man es ausprobiert und was noch offen ist. \
             Antworte auf Deutsch.
             """)
+            if let skills = SkillTools.prompt(for: agent.skills, viaClaudeCode: true) { parts.append(skills) }
+            parts.append(GalleryTools.promptHint.replacingOccurrences(of: "show_images", with: "mcp__piko__show_images"))
+            parts.append(TeamTools.promptHint.replacingOccurrences(of: "start_team", with: "mcp__piko__start_team")
+                .replacingOccurrences(of: "list_skills", with: "mcp__piko__list_skills"))
+            parts.append(ChainTools.promptHint(viaClaudeCode: true))
+            parts.append(VoiceoverTools.promptHint(viaClaudeCode: true))
+            if agent.canCreateAgents { parts.append(Orchestrator.leadHint(for: agent, viaClaudeCode: true)) }
+            parts.append("Ergebnisse von Teams und Arbeitsketten liegen in deinem Piko-Ordner \(agent.workspace.root.path); lies sie dort mit Read.")
+            if !agent.activeConnections.isEmpty { parts.append(MediaTools.promptHint(agent.activeConnections, viaClaudeCode: true)) }
             parts.append("Heute ist \(Date.now.formatted(date: .complete, time: .omitted)).")
             return parts.joined(separator: "\n\n")
         }
@@ -1047,7 +1298,16 @@ final class AgentRuntime {
             beschreibe den Auftrag vollständig (der Agent sieht dieses Gespräch nicht) und fasse seine Antwort danach für den Nutzer zusammen. \
             Brauchst du mehrere Agenten für voneinander unabhängige Teilaufgaben, gib sie mit ask_agents allen gleichzeitig – das ist viel schneller als nacheinander. \
             Mit create_agent legst du einen neuen Agenten an – nur wenn der Nutzer das möchte oder eine wiederkehrende Aufgabe klar einen eigenen Agenten verdient; der Nutzer bestätigt das. \
-            Für neue Agenten ist das Modell „auto“ meist richtig.
+            Gib ihm passende Skills mit (list_skills) und wähle das Modell nach seiner Arbeit, bevorzugt über das Claude-Abo: \
+            abo:claude-opus-5-5 für Code und schweres Denken, abo:claude-sonnet-5-5 für Recherche und Texte, abo:claude-haiku-5-5 für einfache Routine. \
+            Einmalige große Aufgaben brauchen keinen neuen Agenten – dafür gibt es start_team (gleichzeitige Teile) und start_chain (Schritte, die aufeinander aufbauen).
+            Abteilungen: Will der Nutzer eine ganze Abteilung für wiederkehrende Produktionen (z. B. „YouTube-Dokus“, „Podcast“, „Erklärvideos“), \
+            lege einen Ordner an (create_folder) und darin einen Dirigenten-Agenten (create_agent, folder; can_create_agents true, wenn er selbst Agenten anlegen oder Skills vergeben soll). Einem vorhandenen Agenten gibst du Skills mit give_skills. Muss er etwas bauen oder rendern \
+            (Videos, Code, Skripte), gib ihm einen Projektordner (project_path, z. B. den geklonten Skill- oder Video-Ordner; mit find_folder suchen), \
+            sonst arbeitet er ohne. Schreib in seinen Systemprompt seinen Ablauf: welche Schritte er per start_chain an Helfer gibt \
+            (z. B. Format-Recherche → Thema → Story & Skript → Bild- und Szenenplan), was er per start_team parallel recherchieren lässt, \
+            dass er den Sprecher mit make_voiceover aufnimmt und zum Schluss selbst produziert. Die Helfer entstehen bei jedem Lauf neu – \
+            leg für einzelne Rollen keine eigenen Agenten an, außer der Nutzer will das ausdrücklich.
             Ordner: Will der Nutzer einen Ordner „in Piko“ bzw. in der Seitenleiste (z. B. für künftige Agenten zu einem Thema), lege ihn mit create_folder an – \
             nicht mit write_file, das erzeugt nur einen Dateiordner, den die Seitenleiste nicht zeigt. Agenten kommen mit create_agent (folder) oder move_agent_to_folder hinein. \
             Die Agenten eines Ordners teilen sich dessen Wissen. Du erreichst das Wissen jedes Ordners unter „Ordner/<Name>/“ \
@@ -1105,6 +1365,18 @@ final class AgentRuntime {
             was andere hineingeschrieben haben. Persönliches über den Nutzer bleibt in deinem eigenen Gedächtnis (remember).
             """)
         }
+        if let skills = SkillTools.prompt(for: agent.skills, viaClaudeCode: viaClaudeCode) { parts.append(skills) }
+        if !agent.isMain, agent.canCreateAgents, !Self.helperIDs.contains(agent.id) {
+            parts.append(Orchestrator.leadHint(for: agent, viaClaudeCode: viaClaudeCode))
+        }
+        if !Self.helperIDs.contains(agent.id) {
+            parts.append(viaClaudeCode ? TeamTools.promptHint.replacingOccurrences(of: "start_team", with: "mcp__piko__start_team")
+                .replacingOccurrences(of: "list_skills", with: "mcp__piko__list_skills") : TeamTools.promptHint)
+            parts.append(ChainTools.promptHint(viaClaudeCode: viaClaudeCode))
+            parts.append(VoiceoverTools.promptHint(viaClaudeCode: viaClaudeCode))
+        }
+        parts.append(GalleryTools.promptHint)
+        if viaClaudeCode, !agent.activeConnections.isEmpty { parts.append(MediaTools.promptHint(agent.activeConnections, viaClaudeCode: true)) }
         let memory = agent.workspace.memory
         if !memory.isEmpty {
             parts.append("Dein Langzeit-Gedächtnis (aus früheren Chats):\n\(memory)")

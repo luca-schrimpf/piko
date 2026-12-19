@@ -82,6 +82,8 @@ final class Agent {
     var speechRate: Double = 0
     /// Character traits (`AgentTrait` raw values, comma-separated).
     var traitsRaw: String = ""
+    /// Skills from Piko's library switched on for this agent (folder names, comma-separated; see `skillIDs`).
+    var skillsRaw: String = ""
     /// Coding agent: absolute path of a code project it works in through Claude Code; empty = normal agent.
     var projectPath: String = ""
     /// Coding agent: "Immer erlauben" for terminal commands (Bash).
@@ -90,6 +92,17 @@ final class Agent {
     var browserTesting: Bool = true
     /// Coding agent: "Immer erlauben" for steering Chrome.
     var allowBrowser: Bool = false
+    /// Outside MCP servers such as Higgsfield, one per line: "name https://…" or "name command line" for a local server (see `Agent.connections`). Only with "Claude (Abo)".
+    var connectionsRaw: String = ""
+    /// "Immer erlauben" for sending its files to a connection (`upload_file`).
+    var allowUploads: Bool = false
+    /// "Immer erlauben" for paid voiceovers (`make_voiceover`).
+    var allowVoiceovers: Bool = false
+    /// Voice agent: the voice studio (Piko's own voices) above the composer – pick model and voice, hear a preview, record.
+    var voiceStudio: Bool = false
+    /// Leads others like the main agent: may list, brief and create agents and give them skills (each new agent
+    /// and each skill change still needs the user's yes). For a folder's conductor.
+    var canCreateAgents: Bool = false
     var modelID: String
     var effortRaw: String
     var statusRaw: String
@@ -159,8 +172,11 @@ final class Agent {
 
     var sortedChats: [Chat] { chats.sorted { $0.updatedAt > $1.updatedAt } }
 
+    /// The newest chat and its newest message, found without sorting everything (the list asks on every redraw).
     var lastMessage: Message? {
-        sortedChats.first?.sortedMessages.last { $0.role != .system }
+        chats.max { $0.updatedAt < $1.updatedAt }?.messages
+            .filter { $0.role != .system }
+            .max { $0.createdAt < $1.createdAt }
     }
 
     /// Spend in the current calendar month, summed from stored message costs.

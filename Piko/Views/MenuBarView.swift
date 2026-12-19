@@ -18,10 +18,10 @@ struct MenuBarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                GhostView(color: Theme.accent, mood: agents.contains { runtime.isBusy($0.id) } ? .writing : .idle, size: 30)
+                GhostView(color: Theme.text, mood: agents.contains { runtime.isBusy($0.id) } ? .writing : .idle, size: 30)
                     .frame(width: 34, height: 34)
                 Text("Piko")
-                    .font(.display(17, .black))
+                    .font(.display(17, .medium))
                     .foregroundStyle(Theme.textStrong)
                 Spacer()
             }
@@ -40,7 +40,7 @@ struct MenuBarView: View {
                                 .foregroundStyle(Theme.text)
                             Spacer()
                             Text(presence.shortLabel)
-                                .font(.system(size: 11.5))
+                                .font(.system(size: 12))
                                 .foregroundStyle(Theme.faint)
                         }
                         .padding(.horizontal, 8)
@@ -55,19 +55,19 @@ struct MenuBarView: View {
                 Divider()
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Als Nächstes")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.faint)
                     ForEach(upcoming) { schedule in
                         HStack {
                             Image(systemName: scheduler.running.contains(schedule.id) ? "play.circle.fill" : "clock")
-                                .foregroundStyle(schedule.agent?.color ?? Theme.accent)
+                                .foregroundStyle(Theme.muted)
                             Text(schedule.title)
-                                .font(.system(size: 12.5))
+                                .font(.system(size: 13))
                                 .foregroundStyle(Theme.text)
                                 .lineLimit(1)
                             Spacer()
                             Text(schedule.nextRunAt?.formatted(.relative(presentation: .named)) ?? "")
-                                .font(.system(size: 11.5))
+                                .font(.system(size: 12))
                                 .foregroundStyle(Theme.faint)
                         }
                     }
@@ -84,7 +84,7 @@ struct MenuBarView: View {
             }
             .controlSize(.small)
         }
-        .padding(14)
+        .padding(16)
         .frame(width: 300)
         .preferredColorScheme(.dark)
     }

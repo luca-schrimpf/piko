@@ -3,11 +3,17 @@ import SwiftUI
 
 enum AgentEditorTarget: Identifiable {
     case new
+    /// A new agent filled in for video with Higgsfield.
+    case newVideo
+    /// A new agent filled in for speech with Piko's own voices.
+    case newVoice
     case edit(Agent)
 
     var id: String {
         switch self {
         case .new: "new"
+        case .newVideo: "newVideo"
+        case .newVoice: "newVoice"
         case .edit(let agent): agent.id.uuidString
         }
     }
@@ -45,7 +51,7 @@ struct AgentListView: View {
         VStack(spacing: 0) {
             toolbar
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(mainAgents) { row($0) }
 
                     ForEach(folders) { folder in
@@ -69,7 +75,7 @@ struct AgentListView: View {
                             }
                             if !collapsed.contains(folder.id) {
                                 if items.isEmpty {
-                                    Text("Leer – zieh Agenten per Rechtsklick hierher.")
+                                    Text("Leer – Agenten per Rechtsklick hierher verschieben")
                                         .font(.system(size: 12))
                                         .foregroundStyle(Theme.faint)
                                         .padding(.horizontal, 12)
@@ -82,7 +88,7 @@ struct AgentListView: View {
 
                     if !unassigned.isEmpty {
                         FolderHeader(title: String(localized: "Nicht zugeordnet"), collapsed: unassignedCollapsed) {
-                            withAnimation(.spring(duration: 0.3, bounce: 0)) { unassignedCollapsed.toggle() }
+                            withAnimation(Theme.easeEnter) { unassignedCollapsed.toggle() }
                         }
                         if !unassignedCollapsed {
                             ForEach(unassigned) { row($0) }
@@ -97,7 +103,7 @@ struct AgentListView: View {
             }
             .scrollIndicators(.never)
         }
-        .frostedPanel()
+        .panel()
         .sheet(item: $folderKnowledge) { folder in
             FolderKnowledgeSheet(folder: folder)
         }
@@ -137,41 +143,43 @@ struct AgentListView: View {
     }
 
     private var toolbar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
                 TextField("Suchen", text: $search)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
             }
-            .padding(.horizontal, 14)
-            .frame(height: 40)
-            .glassEffect(.regular, in: .rect(cornerRadius: 14))
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .raised(in: .rect(cornerRadius: 8))
 
             Menu {
                 Button("Neuer Agent …", systemImage: "plus") { editorTarget = .new }
+                Button("Neuer Video-Agent …", systemImage: "film") { editorTarget = .newVideo }
+                Button("Neuer Voice-Agent …", systemImage: "waveform") { editorTarget = .newVoice }
                 Button("Neuer Ordner …", systemImage: "folder.badge.plus") {
                     folderName = ""
                     showNewFolder = true
                 }
             } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .regular))
                     .foregroundStyle(Theme.text)
-                    .frame(width: 40, height: 40)
-                    .contentShape(Circle())
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .glassEffect(.regular.interactive(), in: .circle)
+            .raised(in: .rect(cornerRadius: 8))
             .help("Neuer Agent oder Ordner")
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 16)
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
         .padding(.bottom, 8)
     }
 
@@ -206,7 +214,7 @@ struct AgentListView: View {
     }
 
     private func toggle(_ id: UUID) {
-        withAnimation(.spring(duration: 0.3, bounce: 0)) {
+        withAnimation(Theme.easeEnter) {
             if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
         }
     }
@@ -310,18 +318,16 @@ struct FolderHeader: View {
         Button(action: toggle) {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 9, weight: .semibold))
                     .rotationEffect(.degrees(collapsed ? 0 : 90))
+                    .frame(width: 12)
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .tracking(0.2)
+                    .font(.system(size: 12, weight: .medium))
                 Spacer()
-                Image(systemName: "folder")
-                    .font(.system(size: 12))
             }
             .foregroundStyle(Theme.muted)
             .padding(.horizontal, 10)
-            .padding(.top, 14)
+            .padding(.top, 20)
             .padding(.bottom, 4)
             .contentShape(Rectangle())
         }
@@ -345,16 +351,18 @@ struct AgentRow: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         HStack(spacing: 10) {
-            GhostView(agent: agent, mood: presence.mood, size: agent.isMain ? 40 : 32)
+            // Only working orbs move in the list; idle ones rest, so a long list costs no frames.
+            GhostView(agent: agent, mood: presence.mood, size: agent.isMain ? 40 : 32,
+                      animated: presence.mood != .idle && presence.mood != .sleeping)
                 .frame(width: 44, height: 44)
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 7) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
                     // The name wins; the role tag only shows when there is room for it.
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 7) {
+                        HStack(spacing: 8) {
                             name.fixedSize()
                             RoleTag(text: agent.role).fixedSize()
                         }
@@ -369,32 +377,25 @@ struct AgentRow: View {
                         .fixedSize()
                 }
                 Text(preview)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
             }
         }
-        .padding(agent.isMain ? 12 : 10)
-        .background(shape.fill(background))
-        .overlay(shape.strokeBorder(border, lineWidth: 1))
+        .padding(.horizontal, 8)
+        .padding(.vertical, agent.isMain ? 10 : 8)
+        .background(shape.fill(selected ? Theme.raised : .clear))
+        .overlay(shape.strokeBorder(selected ? Theme.hairline : .clear, lineWidth: 1))
         .contentShape(shape)
+        .animation(Theme.ease, value: selected)
     }
 
     private var name: some View {
         Text(agent.name)
-            .font(.display(15.5))
-            .foregroundStyle(Theme.textStrong)
+            .font(.display(15, .medium))
+            .foregroundStyle(Theme.text)
             .lineLimit(1)
             .truncationMode(.tail)
     }
 
-    private var background: Color {
-        if agent.isMain { return Theme.accent.opacity(selected ? 0.16 : 0.08) }
-        return selected ? Color.white.opacity(0.07) : .clear
-    }
-
-    private var border: Color {
-        if agent.isMain { return Theme.accent.opacity(0.28) }
-        return selected ? Color.white.opacity(0.10) : .clear
-    }
 }

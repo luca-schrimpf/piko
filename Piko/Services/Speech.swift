@@ -4,20 +4,23 @@ import Observation
 
 /// Where a voice comes from. Stored on agents as "<engine>:<voice>", e.g. "openai:marin".
 enum VoiceEngine: String, CaseIterable {
-    case system, openai, elevenlabs
+    case system, openai, elevenlabs, local
 
     var label: String {
         switch self {
         case .system: String(localized: "Mac- und Siri-Stimmen (gratis, offline)")
         case .openai: String(localized: "OpenAI (≈ 1,5 ct pro Minute)")
         case .elevenlabs: String(localized: "ElevenLabs (Credits)")
+        case .local: String(localized: "Piko-Stimmen (gratis, offline)")
         }
     }
 }
 
 struct VoiceRef: Hashable {
     let engine: VoiceEngine
-    /// System voice identifier, OpenAI voice name or ElevenLabs voice id. Empty system = best installed.
+    /// System voice identifier, OpenAI voice name, ElevenLabs voice id or a Piko voice "<model>/<voice>".
+    /// ("voicestudio:…" from the time Piko used the VoiceStudio app reads as a Piko voice.)
+    /// Empty system = best installed.
     let voice: String
 
     init(engine: VoiceEngine, voice: String) {
@@ -27,7 +30,7 @@ struct VoiceRef: Hashable {
 
     init(_ stored: String) {
         let parts = stored.split(separator: ":", maxSplits: 1).map(String.init)
-        engine = parts.first.flatMap(VoiceEngine.init(rawValue:)) ?? .system
+        engine = parts.first == "voicestudio" ? .local : parts.first.flatMap(VoiceEngine.init(rawValue:)) ?? .system
         voice = parts.count > 1 ? parts[1] : ""
     }
 
@@ -135,6 +138,8 @@ final class VoiceCatalog {
             return "OpenAI " + (openAIVoices.first { $0.id == ref.voice }?.name.components(separatedBy: " – ").first ?? ref.voice)
         case .elevenlabs:
             return "ElevenLabs " + (elevenVoices.first { $0.id == ref.voice }?.name ?? "")
+        case .local:
+            return "Piko " + (LocalVoices.voice(ref.voice)?.name ?? ref.voice)
         }
     }
 
@@ -162,7 +167,10 @@ enum TTSClient {
         var errorDescription: String? { message }
     }
 
-    static func audio(for text: String, voice: VoiceRef) async throws -> Data {
+    /// `instructions`: how OpenAI voices speak (nil = relaxed and conversational). `previous`/`next`: the text around a
+    /// piece of a longer recording, so ElevenLabs keeps the flow across pieces. `timeout`: long pieces take a while.
+    static func audio(for text: String, voice: VoiceRef, instructions: String? = nil, previous: String? = nil, next: String? = nil,
+                      timeout: TimeInterval = 60) async throws -> Data {
         switch voice.engine {
         case .openai:
             guard let key = KeychainStore.apiKey(for: .openai) else {
@@ -176,9 +184,10 @@ enum TTSClient {
                 "model": "gpt-4o-mini-tts",
                 "voice": voice.voice.isEmpty ? "marin" : voice.voice,
                 "input": text,
-                "instructions": "Sprich natürlich, locker und freundlich, wie in einem echten Gespräch. Nicht vorlesen wie ein Nachrichtensprecher.",
+                "instructions": instructions ?? "Sprich natürlich, locker und freundlich, wie in einem echten Gespräch. Nicht vorlesen wie ein Nachrichtensprecher.",
                 "response_format": "mp3",
             ])
+            request.timeoutInterval = timeout
             return try await send(request, service: "OpenAI")
         case .elevenlabs:
             guard let key = KeychainStore.read(account: VoiceCatalog.elevenAccount) else {
@@ -193,11 +202,14 @@ enum TTSClient {
             request.setValue(key, forHTTPHeaderField: "xi-api-key")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("audio/mpeg", forHTTPHeaderField: "Accept")
-            request.httpBody = try JSONSerialization.data(withJSONObject: [
-                "text": text,
-                "model_id": "eleven_multilingual_v2",
-            ])
+            var body: [String: Any] = ["text": text, "model_id": "eleven_multilingual_v2"]
+            if let previous, !previous.isEmpty { body["previous_text"] = String(previous.suffix(1000)) }
+            if let next, !next.isEmpty { body["next_text"] = String(next.prefix(1000)) }
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.timeoutInterval = timeout
             return try await send(request, service: "ElevenLabs")
+        case .local:
+            return try await LocalSpeech.shared.wav(text, voice: voice.voice, language: LocalVoices.language(of: text))
         case .system:
             throw Failure(message: "system")
         }
@@ -224,7 +236,7 @@ enum TTSClient {
 
     private static func send(_ request: URLRequest, service: String) async throws -> Data {
         var request = request
-        request.timeoutInterval = 60
+        if request.timeoutInterval < 60 { request.timeoutInterval = 60 }
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {

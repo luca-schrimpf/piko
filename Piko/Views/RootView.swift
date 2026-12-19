@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case chats, knowledge, automations, stats, history
+    case chats, knowledge, skills, connections, automations, stats, history
 
     var id: String { rawValue }
 
@@ -10,6 +10,8 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .chats: String(localized: "Chats")
         case .knowledge: String(localized: "Dateien & Wissen")
+        case .skills: String(localized: "Skills")
+        case .connections: String(localized: "Verbindungen")
         case .automations: String(localized: "Automationen")
         case .stats: String(localized: "Statistik")
         case .history: String(localized: "Verlauf")
@@ -20,6 +22,8 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .chats: "bubble.left.and.text.bubble.right"
         case .knowledge: "folder"
+        case .skills: "puzzlepiece.extension"
+        case .connections: "point.3.connected.trianglepath.dotted"
         case .automations: "clock"
         case .stats: "chart.bar"
         case .history: "clock.arrow.circlepath"
@@ -48,7 +52,7 @@ struct RootView: View {
         ZStack {
             AmbientBackground()
 
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 RailView(section: $section)
 
                 if section == .chats {
@@ -59,10 +63,14 @@ struct RootView: View {
                         ChatView(agent: agent)
                             .id(agent.id)
                     } else {
-                        Color.clear.frostedPanel()
+                        Color.clear.panel()
                     }
                 } else if section == .knowledge {
                     KnowledgeView(selectedAgentID: $selectedAgentID)
+                } else if section == .skills {
+                    SkillsView()
+                } else if section == .connections {
+                    ConnectionsView()
                 } else if section == .automations {
                     AutomationsView { agent in
                         selectedAgentID = agent.id
@@ -78,8 +86,9 @@ struct RootView: View {
                     }
                 }
             }
-            .padding(12)
-            .animation(.spring(duration: 0.3, bounce: 0), value: listWidth)
+            .padding(.vertical, 8)
+            .padding(.trailing, 8)
+            .animation(Theme.easeEnter, value: listWidth)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         // Use the full window height: the hidden title bar would otherwise keep a ~30 pt strip on top.
@@ -105,6 +114,8 @@ struct RootView: View {
                 if ModelCatalog.migrated(main.modelID).hasPrefix(ModelCatalog.subscriptionPrefix) { main.webSearch = true }
                 UserDefaults.standard.set(true, forKey: "mainHelperTraits")
             }
+            // Servers agents already use show up under "Verbindungen".
+            ConnectionLibrary.shared.adopt(agents.flatMap(\.connections))
             if selectedAgentID == nil { selectedAgentID = main?.id }
             AppRouter.shared.openMainWindow = { [openWindow] in openWindow(id: "main") }
             applyRoute()
@@ -133,14 +144,14 @@ struct RailView: View {
     @Binding var section: AppSection
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
             WindowControls()
-                .padding(.top, 2)
-                .padding(.bottom, 18)
+                .padding(.top, 4)
+                .padding(.bottom, 20)
 
             // Piko's white logo ghost, the same as the app icon.
-            GhostView.logo(size: 32)
-            .padding(.bottom, 14)
+            GhostView.logo(size: 28)
+                .padding(.bottom, 16)
 
             ForEach(AppSection.allCases) { item in
                 Button {
@@ -162,21 +173,20 @@ struct RailView: View {
             .help("Einstellungen")
             .accessibilityLabel("Einstellungen")
         }
-        .padding(.vertical, 14)
-        .frame(width: 72)
+        .padding(.vertical, 12)
+        .frame(width: 64)
         .frame(maxHeight: .infinity)
-        .frostedPanel()
     }
 
     private func railIcon(_ name: String, active: Bool) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 17, weight: .medium))
-            .foregroundStyle(active ? Theme.accentSoft : Theme.faint)
-            .frame(width: 44, height: 44)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(active ? Theme.accent.opacity(0.16) : .clear)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return Image(systemName: name)
+            .font(.system(size: 16, weight: .regular))
+            .foregroundStyle(active ? Theme.text : Theme.muted)
+            .frame(width: 40, height: 40)
+            .background(shape.fill(active ? Theme.raised : .clear))
+            .overlay(shape.strokeBorder(active ? Theme.hairline : .clear, lineWidth: 1))
+            .contentShape(shape)
+            .animation(Theme.ease, value: active)
     }
 }

@@ -35,7 +35,11 @@ struct APIKeysSettings: View {
 struct ClaudeSubscriptionSection: View {
     @State private var status: ClaudeCodeClient.LoginStatus?
     @State private var checking = false
+    @State private var hasToken = false
+    @State private var tokenInput = ""
+    @State private var tokenError: String?
     private let loginCommand = "claude auth login --claudeai"
+    private let tokenCommand = "claude setup-token"
 
     var body: some View {
         Section {
@@ -46,7 +50,38 @@ struct ClaudeSubscriptionSection: View {
                 Spacer()
                 statusLabel
             }
-            if ClaudeCodeClient.isInstalled, status?.usesSubscription != true {
+            if ClaudeCodeClient.isInstalled {
+                // A long-lived token (about a year) instead of the login that has to refresh itself and can expire.
+                HStack {
+                    Text(hasToken ? "Langzeit-Token hinterlegt" : "Langzeit-Token (empfohlen)")
+                        .foregroundStyle(hasToken ? Theme.ready : .primary)
+                    Spacer()
+                    Text(tokenCommand)
+                        .font(.system(.body, design: .monospaced))
+                        .textSelection(.enabled)
+                    Button("Kopieren") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(tokenCommand, forType: .string)
+                    }
+                }
+                SecureField(hasToken ? "Neuen Token einfügen, um ihn zu ersetzen" : "Token aus „claude setup-token“ einfügen (sk-ant-oat…)", text: $tokenInput)
+                HStack {
+                    if let tokenError {
+                        Text(tokenError).foregroundStyle(Theme.error).font(.callout)
+                    }
+                    Spacer()
+                    if hasToken {
+                        Button("Entfernen", role: .destructive) {
+                            KeychainStore.delete(account: ClaudeCodeClient.tokenAccount)
+                            hasToken = false
+                            Task { await check() }
+                        }
+                    }
+                    Button("Sichern") { saveToken() }
+                        .disabled(tokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            if ClaudeCodeClient.isInstalled, status?.usesSubscription != true, !hasToken {
                 HStack {
                     Text(loginCommand)
                         .font(.system(.body, design: .monospaced))
@@ -66,11 +101,31 @@ struct ClaudeSubscriptionSection: View {
             }
         } footer: {
             Text(ClaudeCodeClient.isInstalled
-                 ? "Piko nutzt dafür das Claude Code auf deinem Mac und dessen Anmeldung – es braucht keinen API-Key. Melde Claude Code einmal im Terminal mit dem Befehl oben bei deinem Claude-Abo an. Antworten zählen dann auf dein 5-Stunden- und Wochenlimit. In diesem Modus können Agenten Dateien nur lesen, sich nichts merken und keine anderen Agenten fragen."
+                 ? "Piko nutzt dafür das Claude Code auf deinem Mac – es braucht keinen API-Key. Am zuverlässigsten: Führe „claude setup-token“ im Terminal aus und füge den Token hier ein; er gilt etwa ein Jahr. Sonst nutzt Piko die normale Anmeldung von Claude Code, die gelegentlich abläuft. Antworten zählen dann auf dein 5-Stunden- und Wochenlimit. In diesem Modus können Agenten Dateien nur lesen, sich nichts merken und keine anderen Agenten fragen."
                  : "Dafür muss Claude Code installiert sein (claude.com/claude-code). Danach meldest du es einmal mit deinem Claude-Abo an.")
                 .foregroundStyle(.secondary)
         }
-        .task { await check() }
+        .task {
+            hasToken = KeychainStore.exists(account: ClaudeCodeClient.tokenAccount)
+            await check()
+        }
+    }
+
+    private func saveToken() {
+        let token = tokenInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard token.hasPrefix("sk-ant-oat") else {
+            tokenError = String(localized: "Das sieht nicht nach einem Token aus „claude setup-token“ aus (beginnt mit sk-ant-oat).")
+            return
+        }
+        do {
+            try KeychainStore.save(token, account: ClaudeCodeClient.tokenAccount)
+            hasToken = true
+            tokenInput = ""
+            tokenError = nil
+            Task { await check() }
+        } catch {
+            tokenError = error.localizedDescription
+        }
     }
 
     @ViewBuilder private var statusLabel: some View {

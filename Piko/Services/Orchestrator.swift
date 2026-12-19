@@ -21,6 +21,10 @@ enum Orchestrator {
                                                   "required": ["agent", "task"],
                                                   "additionalProperties": false]]],
                  needsApproval: false),
+        ToolSpec(name: "list_skills",
+                 description: "Listet alle Skills in Pikos Bibliothek mit Beschreibung. Nimm das, bevor du mit create_agent oder start_team Skills vergibst.",
+                 properties: [:],
+                 needsApproval: false),
         ToolSpec(name: "find_folder",
                  description: "Sucht auf dem Mac nach Ordnern, deren Name den Suchbegriff enthält (Schreibtisch, Dokumente, Projekte …). Code-Projekte stehen vorne. Für create_agent mit project_path.",
                  properties: ["name": ["type": "string", "description": "Teil des Ordnernamens, z. B. „vibedrive“"]],
@@ -41,15 +45,49 @@ enum Orchestrator {
                               "instructions": ["type": "string", "description": "Anweisungen für den Agenten (Systemprompt), leer wenn keine"],
                               "project_path": ["type": "string", "description": "Absoluter Pfad des Code-Projekts (von find_folder) für einen Coding-Agenten, sonst leer"],
                               "folder": ["type": "string", "description": "Ordner in der Seitenleiste (wird angelegt, falls es ihn nicht gibt), sonst leer"],
+                              "skills": ["type": "array", "items": ["type": "string"],
+                                         "description": "Namen passender Skills aus list_skills, die der Agent bekommt; leer wenn keiner passt"],
+                              "can_create_agents": ["type": "boolean",
+                                                    "description": "true nur für einen Dirigenten, der selbst Agenten anlegen, beauftragen und mit Skills ausstatten soll (z. B. der Leiter eines Ordners); sonst false"],
                               "model": ["type": "string", "enum": [ModelCatalog.autoID] + ModelCatalog.all.map(\.id),
-                                        "description": "„auto“ (empfohlen) oder eine Modell-ID"]],
+                                        "description": "Modell nach der Arbeit des Agenten: abo:claude-opus-5-5 für Code und schweres Denken, abo:claude-sonnet-5-5 für Recherche und Texte, abo:claude-haiku-5-5 für einfache Routine; „auto“ wenn unklar"]],
+                 needsApproval: true),
+        ToolSpec(name: "give_skills",
+                 description: "Schaltet bei einem vorhandenen Agenten (oder bei dir selbst) dauerhaft Skills aus Pikos Bibliothek an. Der Nutzer muss das bestätigen. Namen aus list_skills.",
+                 properties: ["agent": ["type": "string", "description": "Name des Agenten, oder dein eigener Name"],
+                              "skills": ["type": "array", "items": ["type": "string"], "description": "Namen der Skills aus list_skills"]],
                  needsApproval: true),
     ]
 
     static func handles(_ name: String) -> Bool { specs.contains { $0.name == name } }
 
+    /// What other agents get from this set: a look at the skill library (to equip team helpers).
+    static let skillSpecs = specs.filter { $0.name == "list_skills" }
+
+    /// What an agent with "Darf Agenten anlegen" gets: the conductor's tools without the sidebar housekeeping.
+    static let leadSpecs = specs.filter { ["list_agents", "ask_agent", "ask_agents", "list_skills", "find_folder", "create_agent", "give_skills"].contains($0.name) }
+
+    /// The conductor's tools for an agent: all for the main agent, the lead set with "Darf Agenten anlegen", else just the skill list.
+    static func specs(for agent: Agent) -> [ToolSpec] {
+        agent.isMain ? specs : agent.canCreateAgents ? leadSpecs : skillSpecs
+    }
+
+    /// For the system prompt of an agent that may create agents.
+    static func leadHint(for agent: Agent, viaClaudeCode: Bool) -> String {
+        let p = viaClaudeCode ? "mcp__piko__" : ""
+        let place = agent.folder.map { " Neue Agenten landen ohne Angabe in deinem Ordner „\($0.name)“." } ?? ""
+        return """
+        Du darfst andere Agenten leiten: \(p)list_agents zeigt, wer da ist; \(p)ask_agent und \(p)ask_agents geben ihnen Aufträge \
+        (vollständig beschreiben – sie sehen dieses Gespräch nicht). Mit \(p)create_agent legst du einen neuen dauerhaften Agenten an, \
+        wenn der Nutzer das möchte\(place) Gib ihm passende Skills mit (\(p)list_skills) und wähle das Modell nach seiner Arbeit, \
+        bevorzugt über das Claude-Abo. Mit \(p)give_skills schaltest du bei vorhandenen Agenten oder bei dir selbst Skills an. \
+        Neue Agenten und Skill-Änderungen bestätigt der Nutzer. Für einmalige Aufgaben brauchst du keinen neuen Agenten: \
+        dafür gibt es Teams und Arbeitsketten mit Helfern, denen du Skills mitgibst.
+        """
+    }
+
     static func describe(_ agent: Agent) -> String {
-        "- \(agent.name): \(agent.role) (Modell: \(ModelCatalog.displayName(for: agent.modelID))\(agent.isCoder ? ", Coding-Agent für \(agent.projectDisplayPath)" : "")\(agent.folder.map { ", Ordner: \($0.name)" } ?? "")\(agent.status == .paused ? ", pausiert" : ""))"
+        "- \(agent.name): \(agent.role) (Modell: \(ModelCatalog.displayName(for: agent.modelID))\(agent.isCoder ? ", Coding-Agent für \(agent.projectDisplayPath)" : "")\(agent.folder.map { ", Ordner: \($0.name)" } ?? "")\(agent.skillIDs.isEmpty ? "" : ", Skills: " + agent.skillIDs.joined(separator: ", "))\(agent.canCreateAgents ? ", darf Agenten anlegen" : "")\(agent.status == .paused ? ", pausiert" : ""))"
     }
 
     static func summary(for call: ToolCall) -> (icon: String, text: String) {
@@ -63,6 +101,8 @@ enum Orchestrator {
         case "ask_agents":
             let names = (args["tasks"] as? [[String: Any]] ?? []).compactMap { $0["agent"] as? String }
             return ("person.3.sequence", String(localized: "Fragt gleichzeitig: \(ListFormatter.localizedString(byJoining: names))"))
+        case "list_skills":
+            return ("puzzlepiece.extension", String(localized: "Schaut, welche Skills es gibt"))
         case "find_folder":
             return ("folder.badge.questionmark", String(localized: "Sucht den Ordner „\(args["name"] as? String ?? "?")“"))
         case "create_folder":
@@ -73,6 +113,9 @@ enum Orchestrator {
                 : String(localized: "Verschiebt \(args["agent"] as? String ?? "?") nach „\(folder)“"))
         case "create_agent":
             return ("sparkles", String(localized: "Legt den Agenten „\(args["name"] as? String ?? "?")“ an"))
+        case "give_skills":
+            let names = (args["skills"] as? [String] ?? []).joined(separator: ", ")
+            return ("puzzlepiece.extension", String(localized: "Gibt \(args["agent"] as? String ?? "?") Skills: \(names)"))
         default:
             return ("wrench.and.screwdriver", call.name)
         }

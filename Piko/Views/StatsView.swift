@@ -63,18 +63,13 @@ struct StatsView: View {
         let records = records
         let total = records.reduce(0) { $0 + $1.cost }
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     Text("Statistik")
-                        .font(.display(24, .black))
-                        .foregroundStyle(Theme.textStrong)
+                        .font(.display(28, .medium))
+                        .foregroundStyle(Theme.text)
                     Spacer()
-                    Picker("Zeitraum", selection: $range) {
-                        ForEach(StatsRange.allCases) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 380)
+                    SegmentedPicker(selection: $range, options: StatsRange.allCases.map { ($0, $0.label) })
                 }
 
                 tiles(records: records, total: total)
@@ -82,13 +77,13 @@ struct StatsView: View {
                 if records.isEmpty {
                     card {
                         VStack(spacing: 10) {
-                            GhostView(color: Theme.accent, mood: .sleeping, size: 44)
-                            Text("In diesem Zeitraum gab es noch keine Kosten.")
+                            GhostView(color: Theme.text, mood: .sleeping, size: 44)
+                            Text("Keine Kosten in diesem Zeitraum")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.muted)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 30)
+                        .padding(.vertical, 32)
                     }
                 } else {
                     card {
@@ -97,7 +92,7 @@ struct StatsView: View {
                             dailyChart(records)
                         }
                     }
-                    HStack(alignment: .top, spacing: 14) {
+                    HStack(alignment: .top, spacing: 12) {
                         card { agentBreakdown(records, total: total) }
                         card { modelBreakdown(records, total: total) }
                     }
@@ -105,12 +100,12 @@ struct StatsView: View {
 
                 card { budgets }
             }
-            .padding(28)
+            .padding(32)
             .frame(maxWidth: 1100, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.never)
-        .frostedPanel()
+        .panel()
     }
 
     // MARK: Tiles
@@ -126,34 +121,33 @@ struct StatsView: View {
             forecast = money(total / Double(day) * Double(days))
         }
         return HStack(spacing: 12) {
-            tile("Kosten", money(total), icon: "dollarsign.circle", color: Theme.ready)
-            tile("Antworten & Werkzeug-Runden", answers.formatted(), icon: "bubble.left.and.bubble.right", color: Theme.accentSoft)
-            tile("Tokens", tokens >= 10_000 ? "\((Double(tokens) / 1000).formatted(.number.precision(.fractionLength(0)))) Tsd." : tokens.formatted(),
-                 icon: "text.word.spacing", color: Color(hex: "#B48CFF"))
+            tile("Kosten", money(total), key: true)
+            tile("Antworten und Werkzeug-Runden", answers.formatted())
+            tile("Tokens", tokens >= 10_000 ? "\((Double(tokens) / 1000).formatted(.number.precision(.fractionLength(0)))) Tsd." : tokens.formatted())
             if let forecast {
-                tile("Hochrechnung Monat", forecast, icon: "chart.line.uptrend.xyaxis", color: Theme.waiting)
+                tile("Hochrechnung Monat", forecast)
             } else {
-                tile("Ø pro Antwort", answers > 0 ? money(total / Double(answers)) : "–", icon: "divide.circle", color: Theme.waiting)
+                tile("Ø pro Antwort", answers > 0 ? money(total / Double(answers)) : "–")
             }
         }
     }
 
-    private func tile(_ title: String, _ value: String, icon: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: icon)
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.muted)
-                .labelStyle(TintedIconLabel(color: color))
+    /// A stat is a number: its label and the figure. The key figure carries the accent.
+    private func tile(_ title: String, _ value: String, key: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.secondary)
+                .lineLimit(1)
             Text(value)
-                .font(.display(24, .black))
-                .foregroundStyle(Theme.textStrong)
+                .font(.system(size: 28, weight: .medium))
+                .foregroundStyle(key ? Theme.accent : Theme.text)
                 .monospacedDigit()
                 .contentTransition(.numericText())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.07)))
+        .padding(20)
+        .card()
     }
 
     // MARK: Chart
@@ -175,29 +169,30 @@ struct StatsView: View {
         return Chart(values) { value in
             BarMark(x: .value("Tag", value.day, unit: .day), y: .value("Kosten", value.cost))
                 .foregroundStyle(by: .value("Agent", value.agent))
-                .cornerRadius(3)
+                .cornerRadius(2)
         }
         .chartForegroundStyleScale(domain: names, range: colors)
         .chartXScale(domain: start...calendar.startOfDay(for: .now).addingTimeInterval(86_400))
         .chartYAxis {
             AxisMarks(position: .leading) { value in
-                AxisGridLine().foregroundStyle(Color.white.opacity(0.06))
+                AxisGridLine().foregroundStyle(Theme.hairline)
                 AxisValueLabel {
                     if let usd = value.as(Double.self) {
                         // Small amounts get more decimals so the axis doesn't read "< 0,01 $".
                         Text(usd == 0 ? "0 $" : usd.formatted(.number.precision(.fractionLength(usd < 0.01 ? 3 : 2))) + " $")
-                            .foregroundStyle(Theme.faint)
+                            .font(.figure(11))
+                            .foregroundStyle(Theme.muted)
                     }
                 }
             }
         }
         .chartXAxis {
             AxisMarks(values: .stride(by: .day, count: range == .week ? 1 : 7)) { _ in
-                AxisValueLabel(format: .dateTime.day().month(.abbreviated)).foregroundStyle(Theme.faint)
+                AxisValueLabel(format: .dateTime.day().month(.abbreviated)).font(.figure(11)).foregroundStyle(Theme.muted)
             }
         }
         .chartLegend(position: .bottom, alignment: .leading, spacing: 12)
-        .frame(height: 220)
+        .frame(height: 280)
     }
 
     // MARK: Breakdowns
@@ -242,7 +237,7 @@ struct StatsView: View {
                     name: model?.name ?? row.id,
                     detail: "\(row.tokens.formatted()) Tokens",
                     cost: row.cost, share: total > 0 ? row.cost / total : 0,
-                    color: model.map { Color(hex: $0.colorHex) } ?? Theme.muted)
+                    color: Theme.secondary)
             }
         }
     }
@@ -253,20 +248,20 @@ struct StatsView: View {
                 leading
                 VStack(alignment: .leading, spacing: 1) {
                     Text(name)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(Theme.text)
                     Text(detail)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Theme.faint)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
                 }
                 Spacer()
                 Text(money(cost))
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.text)
                     .monospacedDigit()
                 Text("\(Int((share * 100).rounded())) %")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Theme.faint)
+                    .font(.figure(12))
+                    .foregroundStyle(Theme.muted)
                     .frame(width: 38, alignment: .trailing)
                     .monospacedDigit()
             }
@@ -277,17 +272,17 @@ struct StatsView: View {
     // MARK: Budgets
 
     private var budgets: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack {
                 cardTitle("Budgets diesen Monat")
                 Spacer()
                 Text("ab 80 % Warnung · bei 100 % Stopp")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Theme.faint)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
             }
             if totalBudget > 0 {
                 let spent = billed.filter { $0.createdAt >= Budget.monthStart }.reduce(0) { $0 + $1.costUSD }
-                budgetRow(name: "Piko insgesamt", leading: AnyView(Image(systemName: "sum").foregroundStyle(Theme.accentSoft)),
+                budgetRow(name: "Piko insgesamt", leading: AnyView(Image(systemName: "sum").foregroundStyle(Theme.secondary)),
                           spent: spent, limit: totalBudget)
             }
             ForEach(agents) { agent in
@@ -303,12 +298,12 @@ struct StatsView: View {
         return HStack(spacing: 12) {
             leading.frame(width: 26, height: 26)
             Text(name)
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Theme.text)
                 .frame(width: 140, alignment: .leading)
             bar(min(fraction, 1), color: Budget.color(for: fraction))
             Text(limit > 0 ? "\(money(spent)) / \(Budget.format(limit))" : "\(money(spent)) · kein Limit")
-                .font(.system(size: 12.5))
+                .font(.figure(12))
                 .foregroundStyle(limit > 0 && fraction >= Budget.warnAt ? Budget.color(for: fraction) : Theme.secondary)
                 .monospacedDigit()
                 .frame(width: 150, alignment: .trailing)
@@ -319,26 +314,25 @@ struct StatsView: View {
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content()
-            .padding(18)
+            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.035)))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.07)))
+            .card(radius: 14)
     }
 
     private func cardTitle(_ text: String) -> some View {
         Text(text)
-            .font(.display(15, .black))
-            .foregroundStyle(Theme.textStrong)
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(Theme.text)
     }
 
     private func bar(_ fraction: Double, color: Color) -> some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.07))
-                Capsule().fill(color).frame(width: max(4, proxy.size.width * fraction))
+                RoundedRectangle(cornerRadius: 2).fill(Theme.raised)
+                RoundedRectangle(cornerRadius: 2).fill(color).frame(width: max(4, proxy.size.width * fraction))
             }
         }
-        .frame(height: 6)
+        .frame(height: 4)
     }
 
     private func money(_ usd: Double) -> String {
@@ -348,12 +342,3 @@ struct StatsView: View {
     }
 }
 
-private struct TintedIconLabel: LabelStyle {
-    let color: Color
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 6) {
-            configuration.icon.foregroundStyle(color)
-            configuration.title
-        }
-    }
-}

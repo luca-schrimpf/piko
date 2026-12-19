@@ -60,42 +60,40 @@ struct HistoryView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
                 Text("Verlauf")
-                    .font(.display(24, .black))
+                    .font(.display(28, .medium))
                     .foregroundStyle(Theme.textStrong)
                 Spacer()
                 HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.faint)
-                    TextField("In allen Chats suchen", text: $search)
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.muted)
+                    TextField("Suchen", text: $search)
                         .textFieldStyle(.plain)
+                        .font(.system(size: 13))
                 }
-                .padding(.horizontal, 14)
-                .frame(width: 300, height: 36)
-                .glassEffect(.regular, in: .capsule)
+                .padding(.horizontal, 12)
+                .frame(width: 280, height: 32)
+                .raised(in: .rect(cornerRadius: 8))
             }
 
-            HStack(spacing: 10) {
-                Picker("Art", selection: $kind) {
-                    ForEach(Kind.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 440)
+            HStack(spacing: 12) {
+                SegmentedPicker(selection: $kind, options: Kind.allCases.map { ($0, $0.label) })
                 Picker("Agent", selection: $agentFilter) {
                     Text("Alle Agenten").tag(UUID?.none)
                     ForEach(agents) { Text($0.name).tag(Optional($0.id)) }
                 }
                 .labelsHidden()
-                .frame(width: 180)
+                .fixedSize()
                 Spacer()
                 Text(hits.count == 1 ? "1 Chat" : "\(hits.count) Chats")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.faint)
+                    .font(.figure(12))
+                    .foregroundStyle(Theme.muted)
             }
 
             if hits.isEmpty {
                 VStack(spacing: 10) {
-                    GhostView(color: Theme.accent, mood: .thinking, size: 44)
-                    Text(search.isEmpty ? "Hier ist noch nichts." : "Nichts gefunden für „\(search)“.")
+                    GhostView(color: Theme.text, mood: .thinking, size: 44)
+                    Text(search.isEmpty ? "Noch keine Chats" : "Nichts gefunden für „\(search)“")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.muted)
                 }
@@ -113,9 +111,9 @@ struct HistoryView: View {
                 .scrollIndicators(.never)
             }
         }
-        .padding(28)
+        .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .frostedPanel()
+        .panel()
         .confirmationDialog(
             "„\(chatToDelete?.title ?? "")“ löschen?",
             isPresented: Binding(get: { chatToDelete != nil }, set: { if !$0 { chatToDelete = nil } }),
@@ -144,37 +142,37 @@ struct HistoryView: View {
                     GhostView(agent: agent, mood: .idle, size: 30, animated: false)
                         .frame(width: 34, height: 34)
                 }
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(chat.title)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(Theme.text)
                             .lineLimit(1)
                         Text(chat.agent?.name ?? "")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(chat.agent?.color ?? Theme.muted)
-                            .padding(.horizontal, 7)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.muted)
+                            .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Capsule().fill((chat.agent?.color ?? Theme.muted).opacity(0.14)))
+                            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.raised))
                     }
                     Text(hit.snippet)
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 13))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 16)
-                VStack(alignment: .trailing, spacing: 3) {
+                VStack(alignment: .trailing, spacing: 4) {
                     Text(chat.updatedAt.formatted(.relative(presentation: .named)))
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.faint)
                     Text("\(chat.messages.filter { $0.role != .tool }.count) Nachr.\(cost > 0 ? " · " + (cost < 0.01 ? "< 0,01 $" : cost.formatted(.number.precision(.fractionLength(2))) + " $") : "")")
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 12))
                         .foregroundStyle(Theme.faint)
                         .monospacedDigit()
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 9)
+            .padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.035)))
             .contentShape(Rectangle())
         }

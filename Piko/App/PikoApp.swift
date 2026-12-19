@@ -47,7 +47,7 @@ struct PikoApp: App {
                 .modelContainer(container)
                 .task { scheduler.start() }
         } label: {
-            Image(systemName: runtime.activity.values.contains(where: { $0 != .idle && $0 != .happy }) ? "sparkle" : "aqi.medium")
+            Image(nsImage: OrbGlyph.menuBar(busy: runtime.activity.values.contains(where: { $0 != .idle && $0 != .happy })))
                 .accessibilityLabel("Piko")
         }
         .menuBarExtraStyle(.window)

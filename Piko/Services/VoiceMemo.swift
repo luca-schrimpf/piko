@@ -399,9 +399,10 @@ private struct VoiceMemoWidget: View {
 
     private var capsule: some View {
         HStack(spacing: 12) {
-            GhostView(color: model.color, mood: mood, size: 30, face: model.face)
+            GhostView(color: model.color, mood: mood, size: 30, face: model.face,
+                      amplitude: model.phase == .listening ? model.dictation?.level ?? 0 : 0)
                 .frame(width: 34, height: 34)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 VoiceWaves(levels: model.dictation?.levels ?? [], color: model.color)
                     .frame(height: 18)
                 Text(caption)
@@ -411,7 +412,7 @@ private struct VoiceMemoWidget: View {
                     .truncationMode(.head)
             }
         }
-        .padding(.leading, 14)
+        .padding(.leading, 16)
         .padding(.trailing, 20)
         .frame(width: VoiceMemo.capsuleWidth, height: Self.height, alignment: .leading)
         .background(Capsule().fill(Color.black.opacity(0.86)))
@@ -461,7 +462,7 @@ private struct VoiceMemoWidget: View {
                              color: model.color, action: model.onPick)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(width: VoiceMemo.capsuleWidth, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.black.opacity(0.86)))
@@ -508,7 +509,7 @@ private struct ChoiceButton: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(prominent ? Color.black : Theme.text)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 7)
+                .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)
                 .background(Capsule().fill(prominent ? color : Color.white.opacity(0.1)))
                 .contentShape(Capsule())
@@ -531,7 +532,7 @@ private struct PickChip: View {
     static let padding: CGFloat = 6
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 8) {
             GhostView(color: model.color, mood: .writing, size: 22, face: model.face)
                 .frame(width: 26, height: 26)
             VStack(alignment: .leading, spacing: 1) {
@@ -588,7 +589,7 @@ private struct GhostFlight: View {
                             .foregroundStyle(Theme.text)
                             .lineLimit(1)
                             .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
+                            .padding(.vertical, 4)
                             .background(Capsule().fill(Color.black.opacity(0.8)))
                             .overlay(Capsule().strokeBorder(color.opacity(0.5), lineWidth: 1))
                             .opacity(min(1, t * 5))

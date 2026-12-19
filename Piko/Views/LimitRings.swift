@@ -14,11 +14,11 @@ struct LimitRings: View {
                 ring(usage.weekly, label: "Woche")
             }
             .padding(.horizontal, compact ? 10 : 12)
-            .frame(height: 36)
-            .contentShape(Capsule())
+            .frame(height: 32)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .raised(in: .rect(cornerRadius: 8))
         .help(String(localized: "Claude-Abo: verbraucht im 5-Stunden-Fenster und in dieser Woche") + percentHint)
         .popover(isPresented: $open, arrowEdge: .bottom) { details }
     }
@@ -31,15 +31,14 @@ struct LimitRings: View {
     private func ring(_ window: SubscriptionUsage.Window?, label: LocalizedStringKey) -> some View {
         let value = window?.current
         return HStack(spacing: 6) {
-            LimitRing(value: value ?? 0, known: value != nil, size: 20, lineWidth: 3.2)
+            LimitRing(value: value ?? 0, known: value != nil, size: 18, lineWidth: 2.5)
             if !compact {
-            VStack(alignment: .leading, spacing: -1) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(value.map { "\(Int(($0 * 100).rounded())) %" } ?? "–")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.figure(12, .medium))
                     .foregroundStyle(Theme.text)
-                    .monospacedDigit()
                 Text(label)
-                    .font(.system(size: 9.5))
+                    .font(.system(size: 11))
                     .foregroundStyle(Theme.muted)
             }
             }
@@ -48,27 +47,27 @@ struct LimitRings: View {
     }
 
     private var details: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             Text("Claude-Abo")
-                .font(.display(16, .black))
+                .font(.display(16, .medium))
                 .foregroundStyle(Theme.textStrong)
-            HStack(spacing: 22) {
+            HStack(spacing: 24) {
                 detail(usage.fiveHour, title: "5-Stunden-Fenster")
                 detail(usage.weekly, title: "Diese Woche")
             }
             if let updated = usage.updatedAt {
                 Text("Stand: \(updated.formatted(.relative(presentation: .named)))")
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 12))
                     .foregroundStyle(Theme.muted)
             } else {
                 Text("Noch keine Werte – sie kommen mit der ersten Antwort über das Abo.")
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 12))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let problem = usage.refreshProblem {
                 Text(problem)
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 12))
                     .foregroundStyle(Theme.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -83,7 +82,7 @@ struct LimitRings: View {
                     .font(.system(size: 12))
             }
         }
-        .padding(18)
+        .padding(20)
         .frame(width: 320)
     }
 
@@ -91,25 +90,24 @@ struct LimitRings: View {
         let value = window?.current
         return VStack(alignment: .leading, spacing: 8) {
             ZStack {
-                LimitRing(value: value ?? 0, known: value != nil, size: 64, lineWidth: 7)
+                LimitRing(value: value ?? 0, known: value != nil, size: 64, lineWidth: 5)
                 Text(value.map { "\(Int(($0 * 100).rounded())) %" } ?? "–")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.textStrong)
-                    .monospacedDigit()
+                    .font(.figure(14, .medium))
+                    .foregroundStyle(Theme.text)
             }
             Text(title)
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.text)
             if let window, window.resetsAt > .now, window.resetsAt < .distantFuture {
                 Text("frei ab \(window.resetsAt.formatted(date: window.resetsAt.timeIntervalSinceNow > 86_400 ? .abbreviated : .omitted, time: .shortened))")
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 12))
                     .foregroundStyle(Theme.muted)
             }
         }
     }
 }
 
-/// Circular progress: green, orange from 80 %, red when full.
+/// Circular progress: neutral, orange-red from 80 %, red when full.
 struct LimitRing: View {
     let value: Double
     var known = true
@@ -118,13 +116,13 @@ struct LimitRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.12), lineWidth: lineWidth)
+            Circle().stroke(Theme.raisedHover, lineWidth: lineWidth)
             if known {
                 Circle()
                     .trim(from: 0, to: max(0.02, value))
                     .stroke(Budget.color(for: value), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(.spring(duration: 0.5, bounce: 0), value: value)
+                    .animation(Theme.easeEnter, value: value)
             }
         }
         .frame(width: size, height: size)

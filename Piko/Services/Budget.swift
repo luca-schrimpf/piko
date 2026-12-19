@@ -63,6 +63,6 @@ enum Budget {
 
     /// Green, orange from 80 %, red at the limit.
     static func color(for fraction: Double) -> Color {
-        fraction >= 1 ? Theme.error : (fraction >= warnAt ? Theme.waiting : Theme.ready)
+        fraction >= 1 ? Theme.error : (fraction >= warnAt ? Theme.waiting : Theme.secondary)
     }
 }
