@@ -36,7 +36,7 @@ struct AutomationsView: View {
 
                 if schedules.isEmpty {
                     VStack(spacing: 10) {
-                        GhostView(color: Theme.text, mood: .sleeping, size: 44)
+                        OrbView(color: Theme.text, mood: .sleeping, size: 44)
                         Text("Noch keine Automationen.\nLeg eine an, z. B. ein Morgen-Briefing um 8 Uhr.")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.muted)
@@ -78,7 +78,7 @@ struct AutomationsView: View {
         } label: {
             HStack(spacing: 10) {
                 if let agent = schedule.agent {
-                    GhostView(agent: agent, mood: isRunning ? .writing : (schedule.isEnabled ? .idle : .sleeping), size: 30, animated: isRunning)
+                    OrbView(agent: agent, mood: isRunning ? .writing : (schedule.isEnabled ? .idle : .sleeping), size: 30, animated: isRunning)
                         .frame(width: 34, height: 34)
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -149,7 +149,7 @@ private struct ScheduleEditor: View {
             VStack(alignment: .leading, spacing: 24) {
                 HStack(spacing: 16) {
                     if let agent = schedule.agent {
-                        GhostView(agent: agent, mood: isRunning ? .writing : .idle, size: 48)
+                        OrbView(agent: agent, mood: isRunning ? .writing : .idle, size: 48)
                             .frame(width: 54, height: 54)
                     }
                     TextField("Name", text: $schedule.title)

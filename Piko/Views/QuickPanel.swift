@@ -140,7 +140,7 @@ private struct QuickAskView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 16) {
                 if let piko {
-                    GhostView(agent: piko, mood: runtime.activity[piko.id] ?? (draft.isEmpty ? .idle : .listening), size: 34, gaze: true)
+                    OrbView(agent: piko, mood: runtime.activity[piko.id] ?? (draft.isEmpty ? .idle : .listening), size: 34, gaze: true)
                         .frame(width: 38, height: 38)
                 }
                 TextField("Frag Piko …", text: $draft, axis: .vertical)

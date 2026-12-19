@@ -18,7 +18,7 @@ extension Color {
 
 /// Piko's palette. Direction (unslop pass, Dec 2026): calm, attentive, a little playful; a desk in the
 /// evening. One graphite ramp for every surface, three text roles, one warm "lamp light" accent used
-/// rarely. The agents' own colors live only in their ghosts.
+/// rarely. The agents' own colors live only in their orbs.
 enum Theme {
     // Graphite ramp, darkest to lightest.
     /// Window ground and the rail.
@@ -54,12 +54,12 @@ enum Theme {
     static let ready = Color(hex: "#4CC38A")
     /// An agent waits for the person.
     static let waiting = Color(hex: "#E0795B")
-    /// Working, not finished. Neutral: the ghost's own animation says "thinking".
+    /// Working, not finished. Neutral: the orb's own animation says "thinking".
     static let thinking = Color(hex: "#A1A1A6")
     static let error = Color(hex: "#E5484D")
     static let claude = Color(hex: "#D97757")
 
-    /// Colors offered for new agents. They only tint the agent's ghost.
+    /// Colors offered for new agents. They only tint the agent's orb.
     static let agentPalette = ["#5AA9FF", "#9B7BFF", "#FF6FB5", "#4FD1A5", "#FFB547", "#FF7A6B", "#7CE38B", "#B48CFF"]
 
     // Radii: controls 8–10, cards 12–16, panels 16.

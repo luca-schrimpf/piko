@@ -1,19 +1,18 @@
 import AppKit
 import SwiftUI
 
-// Piko's mascot: an orb with a face. The type names still say "Ghost" because
-// they are stored in agents (face) and used all over the app; the figure is the orb.
+// Piko's mascot: an orb with a face.
 //
 // Character design after the AI Orb Face from Smooth UI by Eduardo Calvo.
 // Copyright (c) 2024 Eduardo Calvo. Licensed under MIT: https://github.com/educlopez/smoothui/blob/main/LICENSE
 // The body is drawn by `pikoOrb` in Orb.metal.
 
-enum GhostMood: String, CaseIterable, Codable {
+enum OrbMood: String, CaseIterable, Codable {
     case idle, listening, thinking, writing, tool, happy, waiting, sleeping, error
 }
 
 /// Eye style for open eyes. Closed, happy and dizzy eyes look the same for every face.
-enum GhostFace: String, CaseIterable, Identifiable, Codable {
+enum OrbFace: String, CaseIterable, Identifiable, Codable {
     case classic, round, dots
 
     var id: String { rawValue }
@@ -35,32 +34,16 @@ enum GhostFace: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-/// No longer drawn: accessories don't sit well on the orb. Kept because agents store it.
-enum GhostAccessory: String, CaseIterable, Identifiable, Codable {
-    case none, glasses, bow, crown, headphones
-
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .none: String(localized: "Ohne")
-        case .glasses: String(localized: "Brille")
-        case .bow: String(localized: "Schleife")
-        case .crown: String(localized: "Krone")
-        case .headphones: String(localized: "Kopfhörer")
-        }
-    }
-}
-
 /// The animated orb face, `size` points square.
 /// Mood changes blend over ~0.3 s: the eyes morph into the new expression and the body eases into the new motion.
-struct GhostView: View {
+struct OrbView: View {
     var color: Color
-    var mood: GhostMood = .idle
+    var mood: OrbMood = .idle
     var size: CGFloat = 40
     var animated: Bool = true
     /// Offsets the animation clock so orbs side by side don't blink in sync.
     var seed: Double = 0
-    var face: GhostFace = .classic
+    var face: OrbFace = .classic
     /// Logo style: a pale, almost white orb.
     var mono: Bool = false
     /// Follow the mouse pointer with the eyes. Only for single, large orbs.
@@ -71,7 +54,7 @@ struct GhostView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
 
-    @State private var fromMood: GhostMood?
+    @State private var fromMood: OrbMood?
     @State private var changedAt = Date.distantPast
     @State private var brain = OrbBrain()
     /// Whether the window can be seen and Piko is the app in front (AppKit's own signals).
@@ -90,7 +73,7 @@ struct GhostView: View {
     }
     static let blendDuration = 0.3
 
-    /// Sphere diameter as a share of `size`, so the orb sits in the space the ghost used to.
+    /// Sphere diameter as a share of `size`, the rest of `size` is room for motion and shadow.
     static let sphere: CGFloat = 0.88
 
     /// Where `pikoOrb` comes from. The app uses its own bundle; tools/AppIcon-render.swift points it at a metallib.
@@ -189,14 +172,14 @@ struct GhostView: View {
     }
 }
 
-extension GhostView {
+extension OrbView {
     /// Piko's pale logo orb (the mascot at the top of the rail).
-    static func logo(size: CGFloat, animated: Bool = true) -> GhostView {
-        GhostView(color: .white, mood: .idle, size: size, animated: animated, face: .classic, mono: true)
+    static func logo(size: CGFloat, animated: Bool = true) -> OrbView {
+        OrbView(color: .white, mood: .idle, size: size, animated: animated, face: .classic, mono: true)
     }
 
     /// The orb of an agent, with its color and face.
-    init(agent: Agent, mood: GhostMood, size: CGFloat, animated: Bool = true, gaze: Bool = false) {
+    init(agent: Agent, mood: OrbMood, size: CGFloat, animated: Bool = true, gaze: Bool = false) {
         self.init(color: agent.color, mood: mood, size: size, animated: animated,
                   seed: agent.animationSeed, face: agent.face, gaze: gaze)
     }
@@ -249,7 +232,7 @@ struct OrbPose {
         (EyeShape(h: h, w: w, rot: rot, dy: dy, arc: arc), EyeShape(h: h, w: w, rot: -rot, dy: dy, arc: arc))
     }
 
-    private static func expression(_ mood: GhostMood) -> (EyeShape, EyeShape) {
+    private static func expression(_ mood: OrbMood) -> (EyeShape, EyeShape) {
         switch mood {
         case .idle, .error: symmetric(1)                                       // neutral
         case .listening: symmetric(1.2, 1.05, 0, -1)                           // alert
@@ -261,7 +244,7 @@ struct OrbPose {
         }
     }
 
-    private static func saturation(_ mood: GhostMood) -> Double {
+    private static func saturation(_ mood: OrbMood) -> Double {
         switch mood {
         case .sleeping: 0.6
         case .error: 0.3
@@ -288,7 +271,7 @@ struct OrbPose {
         }
     }
 
-    private static func motion(_ mood: GhostMood, t: Double, since: Double, amplitude: Double) -> Motion {
+    private static func motion(_ mood: OrbMood, t: Double, since: Double, amplitude: Double) -> Motion {
         var m = Motion()
         switch mood {
         case .idle:
@@ -349,7 +332,7 @@ struct OrbPose {
         return double ? min(one(tau), one(tau - 0.2)) : one(tau)
     }
 
-    static func make(mood: GhostMood, from: GhostMood?, blend: Double, t: Double, since: Double,
+    static func make(mood: OrbMood, from: OrbMood?, blend: Double, t: Double, since: Double,
                      amplitude: Double, animated: Bool, seed: Double) -> OrbPose {
         var pose = OrbPose()
         var (l, r) = expression(mood)
@@ -396,7 +379,7 @@ enum OrbFaceRenderer {
     }()
 
     /// Draws in a 100-unit face box centred in `size`, `unit` points per unit.
-    static func draw(in context: GraphicsContext, size: CGSize, unit: CGFloat, pose: OrbPose, face: GhostFace,
+    static func draw(in context: GraphicsContext, size: CGSize, unit: CGFloat, pose: OrbPose, face: OrbFace,
                      gaze: CGPoint, t: Double) {
         var c = context
         c.translateBy(x: size.width / 2 - 50 * unit, y: size.height / 2 - 50 * unit)
@@ -621,19 +604,19 @@ enum OrbGlyph {
 #Preview("Stimmungen") {
     VStack(spacing: 30) {
         HStack(spacing: 28) {
-            ForEach(GhostMood.allCases, id: \.self) { mood in
+            ForEach(OrbMood.allCases, id: \.self) { mood in
                 VStack(spacing: 10) {
-                    GhostView(color: Theme.accent, mood: mood, size: 64)
+                    OrbView(color: Theme.accent, mood: mood, size: 64)
                     Text(mood.rawValue).font(.caption).foregroundStyle(Theme.secondary)
                 }
             }
         }
         HStack(spacing: 28) {
-            ForEach(GhostFace.allCases) { face in
-                GhostView(color: Color(hex: Theme.agentPalette[2]), mood: .idle, size: 64, face: face)
+            ForEach(OrbFace.allCases) { face in
+                OrbView(color: Color(hex: Theme.agentPalette[2]), mood: .idle, size: 64, face: face)
             }
-            GhostView.logo(size: 64)
-            GhostView(color: Theme.accent, mood: .idle, size: 22)
+            OrbView.logo(size: 64)
+            OrbView(color: Theme.accent, mood: .idle, size: 22)
         }
     }
     .padding(40)

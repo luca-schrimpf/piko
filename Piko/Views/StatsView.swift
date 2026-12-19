@@ -77,7 +77,7 @@ struct StatsView: View {
                 if records.isEmpty {
                     card {
                         VStack(spacing: 10) {
-                            GhostView(color: Theme.text, mood: .sleeping, size: 44)
+                            OrbView(color: Theme.text, mood: .sleeping, size: 44)
                             Text("Keine Kosten in diesem Zeitraum")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.muted)
@@ -161,7 +161,7 @@ struct StatsView: View {
         }
         let values = sums.flatMap { agent, days in days.map { DayValue(day: $0.key, agent: agent, cost: $0.value) } }
             .sorted { $0.day < $1.day }
-        // Agents in list order, each in its own ghost colour.
+        // Agents in list order, each in its own orb colour.
         let names = agents.map(\.name).filter { sums[$0] != nil } + (sums["Gelöscht"] != nil ? ["Gelöscht"] : [])
         let colors = names.map { name in agents.first { $0.name == name }?.color ?? Theme.muted }
         let start = range == .all ? (values.first?.day ?? .now) : range.start
@@ -208,7 +208,7 @@ struct StatsView: View {
                 shareRow(
                     leading: AnyView(Group {
                         if let agent = row.agent {
-                            GhostView(agent: agent, mood: .idle, size: 22, animated: false)
+                            OrbView(agent: agent, mood: .idle, size: 22, animated: false)
                         } else {
                             Image(systemName: "trash").foregroundStyle(Theme.faint)
                         }
@@ -287,7 +287,7 @@ struct StatsView: View {
             }
             ForEach(agents) { agent in
                 budgetRow(name: agent.name,
-                          leading: AnyView(GhostView(agent: agent, mood: .idle, size: 22, animated: false)),
+                          leading: AnyView(OrbView(agent: agent, mood: .idle, size: 22, animated: false)),
                           spent: agent.spentThisMonthUSD, limit: agent.monthlyBudgetUSD)
             }
         }

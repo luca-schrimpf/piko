@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// What an agent shows in the list and chat header: ghost mood, status text and color.
+/// What an agent shows in the list and chat header: orb mood, status text and color.
 struct Presence {
-    let mood: GhostMood
+    let mood: OrbMood
     let label: String
     let color: Color
 
-    static func of(_ agent: Agent, activity: GhostMood?) -> Presence {
+    static func of(_ agent: Agent, activity: OrbMood?) -> Presence {
         switch activity {
         case .none, .idle:
             of(mood: agent.status == .paused ? .sleeping : .idle)
@@ -15,7 +15,7 @@ struct Presence {
         }
     }
 
-    static func of(mood: GhostMood) -> Presence {
+    static func of(mood: OrbMood) -> Presence {
         switch mood {
         case .thinking: Presence(mood: .thinking, label: String(localized: "denkt nach"), color: Theme.secondary)
         case .writing: Presence(mood: .writing, label: String(localized: "schreibt …"), color: Theme.secondary)
@@ -30,14 +30,14 @@ struct Presence {
     }
 
     /// Status text for a mood on its own (e.g. the editor's preview).
-    static func label(for mood: GhostMood) -> String { of(mood: mood).label }
+    static func label(for mood: OrbMood) -> String { of(mood: mood).label }
 
     /// Short form for the narrow list rows.
     var shortLabel: String { mood == .waiting ? String(localized: "wartet") : label }
 }
 
 extension Agent {
-    /// Stable per-agent offset for the ghost animation clock.
+    /// Stable per-agent offset for the orb animation clock.
     var animationSeed: Double {
         Double(id.uuidString.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 997) / 97
     }

@@ -3,7 +3,7 @@ import SwiftData
 import SwiftUI
 
 /// Hold the dictation shortcut anywhere on the Mac: a small voice-memo widget opens at the bottom of the screen;
-/// let go, and Piko's ghost carries what you said into the text field you were in.
+/// let go, and Piko's orb carries what you said into the text field you were in.
 /// A short tap instead of holding keeps listening hands-free until the next tap.
 @MainActor
 final class VoiceMemo {
@@ -145,10 +145,10 @@ final class VoiceMemo {
         }
     }
 
-    /// Ghost flight from the widget (or the hovering chip) into the field, then paste.
+    /// Orb flight from the widget (or the hovering chip) into the field, then paste.
     private func put(_ text: String, into field: AXUIElement, from origin: CGPoint? = nil) {
         let caret = TextInserter.caretRect(of: field)
-        let start = origin ?? ghostCenter
+        let start = origin ?? orbCenter
         hideWidget()
         if let caret, let start, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             fly(text: text, from: start, to: CGPoint(x: caret.midX, y: caret.midY))
@@ -227,7 +227,7 @@ final class VoiceMemo {
         pickPanel?.setFrameOrigin(NSPoint(x: mouse.x + 14, y: mouse.y - Self.pickSize.height - 10))
     }
 
-    private var pickGhostCenter: CGPoint? {
+    private var pickOrbCenter: CGPoint? {
         guard let frame = pickPanel?.frame, pickPanel?.isVisible == true else { return nil }
         return CGPoint(x: frame.minX + PickChip.padding + 13, y: frame.maxY - PickChip.padding - 22)
     }
@@ -244,7 +244,7 @@ final class VoiceMemo {
                 model.pickHint = String(localized: "Kein Eingabefeld – klick direkt ins Textfeld")
                 return
             }
-            let origin = pickGhostCenter
+            let origin = pickOrbCenter
             pendingText = nil
             endPicking()
             put(text, into: field, from: origin)
@@ -259,7 +259,7 @@ final class VoiceMemo {
         pickPanel?.orderOut(nil)
     }
 
-    private var piko: (color: Color, face: GhostFace) {
+    private var piko: (color: Color, face: OrbFace) {
         let main = try? container.mainContext.fetch(FetchDescriptor<Agent>(predicate: #Predicate { $0.isMain })).first
         return (main?.color ?? Theme.accent, main?.face ?? .classic)
     }
@@ -280,8 +280,8 @@ final class VoiceMemo {
         if case .notice = model.phase { model.phase = .idle }
     }
 
-    /// Centre of the widget's ghost in screen coordinates (see `VoiceMemoWidget` layout).
-    private var ghostCenter: CGPoint? {
+    /// Centre of the widget's orb in screen coordinates (see `VoiceMemoWidget` layout).
+    private var orbCenter: CGPoint? {
         guard let frame = widget?.frame, widget?.isVisible == true else { return nil }
         let capsuleMinX = frame.minX + (frame.width - Self.capsuleWidth) / 2
         return CGPoint(x: capsuleMinX + 14 + 17, y: frame.minY + VoiceMemoWidget.bottomPadding + VoiceMemoWidget.height / 2)
@@ -293,14 +293,14 @@ final class VoiceMemo {
         let frame = Self.screen(containing: start).frame.union(Self.screen(containing: end).frame)
         let toView = { (p: CGPoint) in CGPoint(x: p.x - frame.minX, y: frame.maxY - p.y) }
         let piko = self.piko
-        let view = GhostFlight(start: toView(start), end: toView(end), color: piko.color, face: piko.face,
+        let view = OrbFlight(start: toView(start), end: toView(end), color: piko.color, face: piko.face,
                                words: text, began: .now, duration: Self.flightDuration)
         flight?.orderOut(nil)
         let panel = makePanel(size: frame.size, interactive: false, content: AnyView(view))
         panel.setFrame(frame, display: false)
         panel.orderFrontRegardless()
         flight = panel
-        // The text lands as the ghost dives into the field.
+        // The text lands as the orb dives into the field.
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.flightDuration * 0.85) { TextInserter.paste(text) }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.flightDuration + 0.5) { [weak self] in
             if self?.flight === panel {
@@ -313,7 +313,7 @@ final class VoiceMemo {
     /// Reduce Motion: only a soft ring where the text went in.
     private func land(at point: CGPoint) {
         let frame = Self.screen(containing: point).frame
-        let view = GhostFlight(start: nil, end: CGPoint(x: point.x - frame.minX, y: frame.maxY - point.y), color: piko.color,
+        let view = OrbFlight(start: nil, end: CGPoint(x: point.x - frame.minX, y: frame.maxY - point.y), color: piko.color,
                                face: piko.face, words: "", began: .now, duration: 0)
         let panel = makePanel(size: frame.size, interactive: false, content: AnyView(view))
         panel.setFrame(frame, display: false)
@@ -362,10 +362,10 @@ final class VoiceMemoModel {
     var latched = false
     var shortcut = ""
     var color = Theme.accent
-    var face = GhostFace.classic
+    var face = OrbFace.classic
     @ObservationIgnored var dictation: Dictation?
 
-    func reset(shortcut: String, piko: (color: Color, face: GhostFace)) {
+    func reset(shortcut: String, piko: (color: Color, face: OrbFace)) {
         phase = .listening
         transcript = ""
         latched = false
@@ -399,7 +399,7 @@ private struct VoiceMemoWidget: View {
 
     private var capsule: some View {
         HStack(spacing: 12) {
-            GhostView(color: model.color, mood: mood, size: 30, face: model.face,
+            OrbView(color: model.color, mood: mood, size: 30, face: model.face,
                       amplitude: model.phase == .listening ? model.dictation?.level ?? 0 : 0)
                 .frame(width: 34, height: 34)
             VStack(alignment: .leading, spacing: 4) {
@@ -423,7 +423,7 @@ private struct VoiceMemoWidget: View {
         .accessibilityLabel(String(localized: "Piko hört zu"))
     }
 
-    private var mood: GhostMood {
+    private var mood: OrbMood {
         switch model.phase {
         case .finishing: .writing
         case .cleaning: .thinking
@@ -442,7 +442,7 @@ private struct VoiceMemoWidget: View {
     private var choice: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                GhostView(color: model.color, mood: .thinking, size: 24, face: model.face)
+                OrbView(color: model.color, mood: .thinking, size: 24, face: model.face)
                     .frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Kein Eingabefeld gefunden")
@@ -533,7 +533,7 @@ private struct PickChip: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            GhostView(color: model.color, mood: .writing, size: 22, face: model.face)
+            OrbView(color: model.color, mood: .writing, size: 22, face: model.face)
                 .frame(width: 26, height: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(model.pending)
@@ -558,13 +558,13 @@ private struct PickChip: View {
     }
 }
 
-/// Piko's ghost, pencil in hand, carries the dictated words in an arc from the widget into the text field
+/// Piko's orb, pencil in hand, carries the dictated words in an arc from the widget into the text field
 /// and dives in; a soft ring marks where the text landed. Without `start` only the ring plays (Reduce Motion).
-private struct GhostFlight: View {
+private struct OrbFlight: View {
     let start: CGPoint?
     let end: CGPoint
     let color: Color
-    let face: GhostFace
+    let face: OrbFace
     let words: String
     let began: Date
     let duration: Double
@@ -582,7 +582,7 @@ private struct GhostFlight: View {
                     // Dives in over the last fifth: smaller and fading, never down to nothing.
                     let dive = max(0, (t - 0.8) / 0.2)
                     VStack(spacing: 2) {
-                        GhostView(color: color, mood: .writing, size: 28, face: face)
+                        OrbView(color: color, mood: .writing, size: 28, face: face)
                             .frame(width: 30, height: 30)
                         Text(snippet)
                             .font(.system(size: 11, weight: .medium))
@@ -619,7 +619,7 @@ private struct GhostFlight: View {
         return flat.count > 28 ? String(flat.prefix(26)) + " …" : flat
     }
 
-    /// Arc that rises above the straight line, so the ghost "hops" into the field (view coords, y down).
+    /// Arc that rises above the straight line, so the orb "hops" into the field (view coords, y down).
     private func point(from start: CGPoint, at t: Double) -> CGPoint {
         let distance = hypot(end.x - start.x, end.y - start.y)
         let control = CGPoint(x: (start.x + end.x) / 2, y: min(start.y, end.y) - 40 - distance * 0.12)

@@ -79,7 +79,7 @@ struct ConnectionsView: View {
                     .id(selected.name)
             } else {
                 VStack(spacing: 10) {
-                    GhostView(color: Theme.text, mood: .sleeping, size: 44)
+                    OrbView(color: Theme.text, mood: .sleeping, size: 44)
                     Text("Noch keine Verbindungen.\nNimm eine aus dem Katalog oder trag über + einen eigenen MCP-Server ein.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.muted)
@@ -412,7 +412,7 @@ private struct ConnectionDetail: View {
             VStack(spacing: 2) {
                 ForEach(agents) { agent in
                     HStack(spacing: 10) {
-                        GhostView(agent: agent, mood: .idle, size: 24, animated: false)
+                        OrbView(agent: agent, mood: .idle, size: 24, animated: false)
                             .frame(width: 28, height: 28)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(agent.name)

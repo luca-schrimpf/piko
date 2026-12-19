@@ -183,7 +183,7 @@ private struct ModelCard: View {
         Button { pick(model.id) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    GhostView(color: color, mood: .idle, size: 22, animated: false)
+                    OrbView(color: color, mood: .idle, size: 22, animated: false)
                         .frame(width: 24, height: 24)
                     Text(model.family)
                         .font(.display(16, .medium))

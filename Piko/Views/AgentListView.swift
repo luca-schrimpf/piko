@@ -97,7 +97,7 @@ struct AgentListView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 16)
-                .overlayPreferenceValue(GhostAnchorKey.self) { anchors in
+                .overlayPreferenceValue(OrbAnchorKey.self) { anchors in
                     HandoffLayer(handoffs: runtime.handoffs, anchors: anchors)
                 }
             }
@@ -190,7 +190,7 @@ struct AgentListView: View {
         } label: {
             AgentRow(agent: agent, presence: presence, selected: selectedAgentID == agent.id)
         }
-        .anchorPreference(key: GhostAnchorKey.self, value: .bounds) { [agent.id: GhostAnchor(bounds: $0, inset: agent.isMain ? 12 : 10)] }
+        .anchorPreference(key: OrbAnchorKey.self, value: .bounds) { [agent.id: OrbAnchor(bounds: $0, inset: agent.isMain ? 12 : 10)] }
         .buttonStyle(PressableStyle())
         .contextMenu {
             Button("Bearbeiten …", systemImage: "slider.horizontal.3") { editorTarget = .edit(agent) }
@@ -229,16 +229,16 @@ struct AgentListView: View {
 
 // MARK: - Handoffs
 
-/// Where each visible row's ghost sits, so a task can fly from one ghost to another.
-struct GhostAnchor {
+/// Where each visible row's orb sits, so a task can fly from one orb to another.
+struct OrbAnchor {
     let bounds: Anchor<CGRect>
-    /// Row padding before the 44 pt ghost frame.
+    /// Row padding before the 44 pt orb frame.
     let inset: CGFloat
 }
 
-struct GhostAnchorKey: PreferenceKey {
-    static let defaultValue: [UUID: GhostAnchor] = [:]
-    static func reduce(value: inout [UUID: GhostAnchor], nextValue: () -> [UUID: GhostAnchor]) {
+struct OrbAnchorKey: PreferenceKey {
+    static let defaultValue: [UUID: OrbAnchor] = [:]
+    static func reduce(value: inout [UUID: OrbAnchor], nextValue: () -> [UUID: OrbAnchor]) {
         value.merge(nextValue()) { $1 }
     }
 }
@@ -246,7 +246,7 @@ struct GhostAnchorKey: PreferenceKey {
 /// Draws the flights; rows that aren't visible (collapsed folder, search) simply get none.
 private struct HandoffLayer: View {
     let handoffs: [AgentRuntime.Handoff]
-    let anchors: [UUID: GhostAnchor]
+    let anchors: [UUID: OrbAnchor]
 
     var body: some View {
         GeometryReader { proxy in
@@ -259,13 +259,13 @@ private struct HandoffLayer: View {
         .allowsHitTesting(false)
     }
 
-    private func center(_ anchor: GhostAnchor, _ proxy: GeometryProxy) -> CGPoint {
+    private func center(_ anchor: OrbAnchor, _ proxy: GeometryProxy) -> CGPoint {
         let rect = proxy[anchor.bounds]
         return CGPoint(x: rect.minX + anchor.inset + 22, y: rect.midY)
     }
 }
 
-/// A small ghost in the sender's colour arcs from one row to the other and lands with a soft ring.
+/// A small orb in the sender's colour arcs from one row to the other and lands with a soft ring.
 /// With Reduce Motion only the ring at the destination fades in and out.
 private struct HandoffFlight: View {
     let handoff: AgentRuntime.Handoff
@@ -281,13 +281,13 @@ private struct HandoffFlight: View {
             ZStack {
                 if !reduceMotion, t < 1 {
                     let eased = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
-                    GhostView(color: color, mood: handoff.returning ? .happy : .tool, size: 18, animated: false, face: handoff.face)
+                    OrbView(color: color, mood: handoff.returning ? .happy : .tool, size: 18, animated: false, face: handoff.face)
                         .frame(width: 18, height: 20)
                         .scaleEffect(0.6 + 0.4 * sin(.pi * t))
                         .opacity(min(1, t * 6, (1 - t) * 6))
                         .position(point(at: eased))
                 }
-                // Landing ring: starts as the ghost arrives.
+                // Landing ring: starts as the orb arrives.
                 let landing = reduceMotion ? min(1, elapsed / 0.8) : (elapsed - AgentRuntime.Handoff.duration * 0.8) / 0.5
                 if landing > 0, landing < 1 {
                     Circle()
@@ -354,7 +354,7 @@ struct AgentRow: View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         HStack(spacing: 10) {
             // Only working orbs move in the list; idle ones rest, so a long list costs no frames.
-            GhostView(agent: agent, mood: presence.mood, size: agent.isMain ? 40 : 32,
+            OrbView(agent: agent, mood: presence.mood, size: agent.isMain ? 40 : 32,
                       animated: presence.mood != .idle && presence.mood != .sleeping)
                 .frame(width: 44, height: 44)
 
