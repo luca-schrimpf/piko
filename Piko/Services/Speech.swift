@@ -169,8 +169,10 @@ enum TTSClient {
 
     /// `instructions`: how OpenAI voices speak (nil = relaxed and conversational). `previous`/`next`: the text around a
     /// piece of a longer recording, so ElevenLabs keeps the flow across pieces. `timeout`: long pieces take a while.
+    /// `expressive`: speak with emotion. OpenAI gets acting directions, ElevenLabs uses Eleven v4, which also
+    /// performs audio tags in the text such as [excited], [whispers] or [laughs].
     static func audio(for text: String, voice: VoiceRef, instructions: String? = nil, previous: String? = nil, next: String? = nil,
-                      timeout: TimeInterval = 60) async throws -> Data {
+                      expressive: Bool = false, timeout: TimeInterval = 60) async throws -> Data {
         switch voice.engine {
         case .openai:
             guard let key = KeychainStore.apiKey(for: .openai) else {
@@ -184,7 +186,8 @@ enum TTSClient {
                 "model": "gpt-4o-mini-tts",
                 "voice": voice.voice.isEmpty ? "marin" : voice.voice,
                 "input": text,
-                "instructions": instructions ?? "Sprich natürlich, locker und freundlich, wie in einem echten Gespräch. Nicht vorlesen wie ein Nachrichtensprecher.",
+                "instructions": instructions ?? (expressive ? emotionalDirections
+                    : "Sprich natürlich, locker und freundlich, wie in einem echten Gespräch. Nicht vorlesen wie ein Nachrichtensprecher."),
                 "response_format": "mp3",
             ])
             request.timeoutInterval = timeout
@@ -202,9 +205,10 @@ enum TTSClient {
             request.setValue(key, forHTTPHeaderField: "xi-api-key")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("audio/mpeg", forHTTPHeaderField: "Accept")
-            var body: [String: Any] = ["text": text, "model_id": "eleven_multilingual_v2"]
-            if let previous, !previous.isEmpty { body["previous_text"] = String(previous.suffix(1000)) }
-            if let next, !next.isEmpty { body["next_text"] = String(next.prefix(1000)) }
+            var body: [String: Any] = ["text": text, "model_id": expressive ? "eleven_v4" : "eleven_multilingual_v2"]
+            // Eleven v4 reads the emotion from the text and its tags; the neighbouring text is for v2 only.
+            if !expressive, let previous, !previous.isEmpty { body["previous_text"] = String(previous.suffix(1000)) }
+            if !expressive, let next, !next.isEmpty { body["next_text"] = String(next.prefix(1000)) }
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             request.timeoutInterval = timeout
             return try await send(request, service: "ElevenLabs")
@@ -214,6 +218,13 @@ enum TTSClient {
             throw Failure(message: "system")
         }
     }
+
+    /// How OpenAI voices act when "Mit Emotionen sprechen" is on.
+    static let emotionalDirections = """
+    Sprich mit echten, hörbaren Emotionen, passend zum Inhalt jedes Satzes: Freude und Begeisterung, Spannung, \
+    Überraschung, Nachdenklichkeit oder Ernst. Variiere Tempo, Lautstärke und Tonhöhe lebendig, mach Pausen an \
+    spannenden Stellen und lächle hörbar bei schönen Momenten. Natürlich bleiben, nicht übertreiben.
+    """
 
     static func elevenVoices(key: String) async throws -> [VoiceOption] {
         var request = URLRequest(url: URL(string: "https://api.elevenlabs.io/v1/voices")!)

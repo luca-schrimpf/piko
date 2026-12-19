@@ -16,6 +16,8 @@ final class VoiceStudioSession {
     private var voiceIDs: [String: String] = [:]
     private(set) var language = "de"
     private(set) var speed = 1.0
+    /// "Mit Emotionen sprechen": livelier delivery where the model can (Pocket TTS); Supertonic can't.
+    private(set) var expressive = false
     private(set) var startedAt: Date?
     private(set) var expected: Double = 5
     var problem: String?
@@ -35,6 +37,7 @@ final class VoiceStudioSession {
         agentID = agent.id
         speed = LocalVoiceStore.speed(for: agent.id)
         language = LocalVoiceStore.language(for: agent.id)
+        expressive = LocalVoiceStore.expressive(for: agent.id)
         if let stored = LocalVoiceStore.choice(for: agent.id) {
             let (model, voice) = LocalVoices.split(stored)
             modelID = model
@@ -58,6 +61,14 @@ final class VoiceStudioSession {
         language = code
         if let agentID { LocalVoiceStore.setLanguage(code, for: agentID) }
     }
+
+    func setExpressive(_ value: Bool) {
+        expressive = value
+        if let agentID { LocalVoiceStore.setExpressive(value, for: agentID) }
+    }
+
+    /// Whether the picked model can speak with emotion.
+    var canBeExpressive: Bool { model.kind == .pocket }
 
     func setSpeed(_ value: Double) {
         speed = value
@@ -87,7 +98,7 @@ final class VoiceStudioSession {
         guard canRecord(text) else { return }
         library.stopPreview()
         problem = nil
-        let voice = voice, model = model, language = language, speed = speed
+        let voice = voice, model = model, language = language, speed = speed, expressive = expressive && canBeExpressive
         expected = estimate(for: text)
         startedAt = .now
         job = Task {
@@ -101,7 +112,8 @@ final class VoiceStudioSession {
                 let stamp = Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)",
                                                          timeZone: .current, calendar: .current))
                 let file = folder.appendingPathComponent("\(stamp) \(AgentRuntime.fileSafe(voice.name)).m4a")
-                _ = try await LocalSpeech.shared.record(text, voice: voice.id, language: language, speed: speed, to: file)
+                _ = try await LocalSpeech.shared.record(text, voice: voice.id, language: language, speed: speed,
+                                                        expressive: expressive, to: file)
                 guard !Task.isCancelled else {
                     try? FileManager.default.removeItem(at: file)
                     return
@@ -151,6 +163,7 @@ struct VoiceStudioBar<Trailing: View>: View {
                       : String(localized: "Die ersten Worte deines Textes mit \(session.voice.name) anhören"))
                 if session.model.languages.count > 1 { languageMenu }
                 if session.model.adjustableSpeed { speedMenu }
+                emotionToggle
             }
             Spacer(minLength: 8)
             trailing
@@ -201,6 +214,29 @@ struct VoiceStudioBar<Trailing: View>: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Sprache des Textes – jede Stimme spricht alle 31 Sprachen")
+    }
+
+    /// ☐ Emotionen: a checkbox chip; greyed out with a hint where the model can't do it.
+    private var emotionToggle: some View {
+        let on = session.expressive && session.canBeExpressive
+        return Button { session.setExpressive(!session.expressive) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: on ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 12))
+                    .foregroundStyle(on ? Theme.accent : Theme.muted)
+                Text("Emotionen")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(session.canBeExpressive ? Theme.textStrong : Theme.muted)
+            }
+            .chip()
+        }
+        .buttonStyle(.plain)
+        .disabled(!session.canBeExpressive)
+        .help(session.canBeExpressive
+              ? String(localized: "Mit Emotionen sprechen: lebendiger und abwechslungsreicher, passend zum Text")
+              : String(localized: "\(session.model.name) kann nicht mit Emotionen sprechen – nimm eine Pocket-TTS-Stimme"))
+        .accessibilityLabel("Mit Emotionen sprechen")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var speedMenu: some View {

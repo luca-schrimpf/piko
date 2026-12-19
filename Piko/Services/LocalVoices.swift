@@ -581,6 +581,15 @@ final class LocalVoiceStore {
         UserDefaults.standard.set(value, forKey: "voiceStudioSpeed." + agent.uuidString)
     }
 
+    /// "Mit Emotionen sprechen" in the studio, per agent; also used when the agent records itself.
+    static func expressive(for agent: UUID) -> Bool {
+        UserDefaults.standard.bool(forKey: "voiceStudioEmotion." + agent.uuidString)
+    }
+
+    static func setExpressive(_ value: Bool, for agent: UUID) {
+        UserDefaults.standard.set(value, forKey: "voiceStudioEmotion." + agent.uuidString)
+    }
+
     static func language(for agent: UUID) -> String {
         UserDefaults.standard.string(forKey: "voiceStudioLanguage." + agent.uuidString) ?? "de"
     }
