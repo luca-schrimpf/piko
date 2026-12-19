@@ -70,7 +70,11 @@ final class VoiceStudioSession {
 
     /// Measured on an M-series MacBook Air: about a quarter of the audio's length, plus loading the model once.
     func estimate(for text: String) -> Double {
-        1 + Double(text.count) / 15 * 0.27 / speed
+        switch model.kind {
+        case .supertonic: 1 + Double(text.count) / 15 * 0.27 / speed
+        // Pocket TTS writes about five times faster than it speaks, after listening to the voice once.
+        case .pocket: 3 + Double(text.count) / 15 * 0.2
+        }
     }
 
     func canRecord(_ text: String) -> Bool {
@@ -145,8 +149,8 @@ struct VoiceStudioBar<Trailing: View>: View {
                 .help(text.trimmingCharacters(in: .whitespaces).isEmpty
                       ? String(localized: "Hörprobe von \(session.voice.name)")
                       : String(localized: "Die ersten Worte deines Textes mit \(session.voice.name) anhören"))
-                languageMenu
-                speedMenu
+                if session.model.languages.count > 1 { languageMenu }
+                if session.model.adjustableSpeed { speedMenu }
             }
             Spacer(minLength: 8)
             trailing
@@ -177,7 +181,7 @@ struct VoiceStudioBar<Trailing: View>: View {
 
     private var languageMenu: some View {
         Menu {
-            ForEach(LocalVoices.languages, id: \.code) { entry in
+            ForEach(LocalVoices.languages(of: session.model), id: \.code) { entry in
                 Button(entry.name) { session.setLanguage(entry.code) }
             }
         } label: {
@@ -436,19 +440,33 @@ private extension View {
     }
 }
 
-/// The voice popover: voices of the picked model, each with ▶︎ on the user's own words, and the models below.
+/// The voice popover: voices of the picked model, each with ▶︎ on the user's own words, and below it the voice
+/// library: every model with what it can do, its size and licence, to download, pick or remove.
 private struct VoiceList: View {
     @Bindable var session: VoiceStudioSession
     let text: String
     var onDone: () -> Void
     private var library: LocalVoiceStore { LocalVoiceStore.shared }
-    @State private var confirmDelete = false
+    @State private var deleting: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            label("Stimme")
-            ForEach(session.model.voices) { voice in
-                voiceRow(voice)
+            label("Stimme · \(session.model.name)")
+            if session.installed {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(session.model.voices) { voice in
+                            voiceRow(voice)
+                        }
+                    }
+                }
+                .frame(height: min(CGFloat(session.model.voices.count) * 32, 260))
+            } else {
+                Text("Lade \(session.model.name) unten in der Bibliothek, dann erscheinen hier seine Stimmen.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
             }
             Text(text.trimmingCharacters(in: .whitespaces).isEmpty
                  ? "▶︎ spielt einen Beispielsatz. Mit Text im Eingabefeld hörst du dessen Anfang."
@@ -459,13 +477,21 @@ private struct VoiceList: View {
                 .padding(.horizontal, 8)
                 .padding(.top, 8)
             Divider().overlay(Theme.hairline).padding(.vertical, 8)
-            label("Sprachmodell")
+            label("Stimmen-Bibliothek")
             ForEach(LocalVoices.models) { model in
                 modelRow(model)
             }
+            if let problem = library.problem {
+                Text(problem)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+            }
         }
         .padding(8)
-        .frame(width: 340)
+        .frame(width: 380)
         .background(Theme.panel)
     }
 
@@ -512,18 +538,37 @@ private struct VoiceList: View {
 
     private func modelRow(_ model: LocalVoices.Model) -> some View {
         let installed = library.installed.contains(model.id)
-        return HStack(spacing: 8) {
+        let progress = library.progress(model)
+        return HStack(alignment: .top, spacing: 8) {
             Button {
                 session.pick(model)
             } label: {
-                HStack(spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.name)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Theme.textStrong)
+                        Text(model.blurb)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(installed ? String(localized: "Auf deinem Mac · \(model.sizeText)") : model.sizeText)
                             .font(.system(size: 11).monospacedDigit())
                             .foregroundStyle(Theme.muted)
+                        Text(model.license)
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let progress {
+                            HStack(spacing: 8) {
+                                ProgressBar(fraction: progress)
+                                Text("\(Int((progress * 100).rounded())) %")
+                                    .font(.system(size: 11).monospacedDigit())
+                                    .foregroundStyle(Theme.muted)
+                                    .frame(width: 32, alignment: .trailing)
+                            }
+                            .padding(.top, 2)
+                        }
                     }
                     Spacer(minLength: 8)
                     Image(systemName: "checkmark")
@@ -534,8 +579,26 @@ private struct VoiceList: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            if progress != nil {
+                Button("Abbrechen") { library.cancelDownload(model) }
+                    .controlSize(.small)
+            } else if !installed {
+                Button {
+                    session.pick(model)
+                    library.download(model)
+                } label: {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("\(model.name) herunterladen (\(model.sizeText))")
+                .accessibilityLabel("\(model.name) herunterladen")
+            }
             if installed {
-                Button { confirmDelete = true } label: {
+                Button { deleting = model.id } label: {
                     Image(systemName: "trash")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.muted)
@@ -544,7 +607,8 @@ private struct VoiceList: View {
                 }
                 .buttonStyle(.plain)
                 .help("\(model.name) vom Mac entfernen")
-                .confirmationDialog("\(model.name) entfernen?", isPresented: $confirmDelete) {
+                .confirmationDialog("\(model.name) entfernen?", isPresented: Binding(
+                    get: { deleting == model.id }, set: { if !$0 { deleting = nil } })) {
                     Button("Entfernen", role: .destructive) { library.delete(model) }
                 } message: {
                     Text("Die Modelldateien (\(model.sizeText)) werden gelöscht. Deine Aufnahmen bleiben, laden kannst du es jederzeit wieder.")

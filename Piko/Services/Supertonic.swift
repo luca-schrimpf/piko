@@ -43,11 +43,17 @@ enum ORT {
     final class Session {
         let handle: OpaquePointer
 
-        init(_ url: URL) throws {
+        /// `threads`: CPU threads for one operator; `nil` lets ONNX Runtime decide. Small models that run step by
+        /// step (Pocket TTS) are faster with a few threads than with all of them.
+        init(_ url: URL, threads: Int? = nil) throws {
             var options: OpaquePointer?
             try check(api.CreateSessionOptions(&options))
             defer { api.ReleaseSessionOptions(options) }
             try check(api.SetSessionGraphOptimizationLevel(options, ORT_ENABLE_ALL))
+            if let threads {
+                try check(api.SetIntraOpNumThreads(options, Int32(threads)))
+                try check(api.SetInterOpNumThreads(options, 1))
+            }
             var session: OpaquePointer?
             try url.path.withCString { try check(api.CreateSession(env, $0, options, &session)) }
             guard let session else { throw Failure(message: "Modell \(url.lastPathComponent) ließ sich nicht laden.") }
@@ -81,7 +87,9 @@ enum ORT {
         init<T>(_ data: [T], shape: [Int], type: ONNXTensorElementDataType) throws {
             let bytes = max(1, data.count * MemoryLayout<T>.stride)
             let buffer = UnsafeMutableRawPointer.allocate(byteCount: bytes, alignment: 16)
-            data.withUnsafeBytes { buffer.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+            data.withUnsafeBytes { raw in
+                if let base = raw.baseAddress, raw.count > 0 { buffer.copyMemory(from: base, byteCount: raw.count) }
+            }
             var value: OpaquePointer?
             let dims = shape.map(Int64.init)
             do {
@@ -102,6 +110,11 @@ enum ORT {
             try Tensor(data, shape: shape, type: ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64)
         }
 
+        /// Booleans, one byte each as ONNX Runtime stores them.
+        static func bools(_ data: [Bool], _ shape: [Int]) throws -> Tensor {
+            try Tensor(data.map { UInt8($0 ? 1 : 0) }, shape: shape, type: ONNX_TENSOR_ELEMENT_DATA_TYPE_BOOL)
+        }
+
         fileprivate init(owned value: OpaquePointer) {
             self.value = value
         }
@@ -109,6 +122,18 @@ enum ORT {
         deinit {
             api.ReleaseValue(value)
             buffer?.deallocate()
+        }
+
+        /// The tensor's dimensions, e.g. [1, 125, 1024].
+        func shape() throws -> [Int] {
+            var info: OpaquePointer?
+            try check(api.GetTensorTypeAndShape(value, &info))
+            defer { api.ReleaseTensorTypeAndShapeInfo(info) }
+            var count = 0
+            try check(api.GetDimensionsCount(info, &count))
+            var dims = [Int64](repeating: 0, count: count)
+            try check(api.GetDimensions(info, &dims, count))
+            return dims.map(Int.init)
         }
 
         func floats() throws -> [Float] {
