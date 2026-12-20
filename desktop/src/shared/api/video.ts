@@ -373,10 +373,11 @@ const DEMANDING = new Set(['animation-zach-3d-films', 'animation-low-poly', 'ani
   'shorts-painted', 'shorts-bright', 'shorts-inventor', 'shorts-minecraft'])
 
 export function recommendedVideo(p: TikTokProject, a: AIAccess): Recommendation {
-  if (!a.claudeCode && a.codex) {
+  if (!a.claudeCode && (a.codex || a.openaiKey)) {
     const strong = p.styleKind === 'custom' || DEMANDING.has(p.stylePreset) || typicalSeconds(p) >= 60
     const id = strong ? 'gpt-6.2-sol' : 'gpt-6.1-terra'
-    return { modelID: id, reason: `Codex ist verbunden. ${modelDisplayName(id)} baut den Animationscode über dein Codex-Konto.` }
+    if (a.codex) return { modelID: id, reason: `Codex ist verbunden. ${modelDisplayName(id)} baut den Animationscode über dein Codex-Konto.` }
+    return { modelID: id, reason: `Dein OpenAI-Schlüssel ist hinterlegt. ${modelDisplayName(id)} baut den Animationscode über deinen API-Schlüssel.` }
   }
   const prefix = a.claudeCode || !a.anthropicKey ? SUBSCRIPTION_PREFIX : ''
   const opus = prefix + 'claude-opus-5-5', sonnet = prefix + 'claude-sonnet-5-5'
@@ -397,8 +398,9 @@ export function readiness(id: string, a: AIAccess): string | null {
 
 export function videoReadiness(id: string, a: AIAccess): string | null {
   if (providerOf(id) === 'openai') {
-    if (!a.codexInstalled) return 'Codex ist auf diesem Computer nicht installiert'
-    return a.codex ? null : 'Codex ist nicht angemeldet'
+    if (a.openaiKey) return null
+    if (!a.codexInstalled) return 'Codex ist auf diesem Computer nicht installiert (oder OpenAI-API-Key hinterlegen)'
+    return a.codex ? null : 'Codex ist nicht angemeldet (oder OpenAI-API-Key hinterlegen)'
   }
   if (!a.claudeCode) return 'Claude Code ist auf diesem Computer nicht installiert'
   return providerOf(id) === 'anthropic' && !a.anthropicKey ? 'Kein Claude-API-Schlüssel hinterlegt' : null

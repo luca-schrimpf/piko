@@ -92,12 +92,18 @@ export function prepare(agent: Agent, text: string): Route | RuntimeError {
       if (r) return rtError(r)
       return { provider: 'claudeCode', apiKey: key, modelID, auto: false, codex: false }
     } else if (provider === 'openai') {
-      if (!codex.isInstalled()) return rtError(`Für OpenAI-Modelle braucht ein Coding-Agent Codex auf ${where}. Mehr dazu in Einstellungen → KI-Anbieter → Codex.`, true)
-      if (!codex.loginStatus().loggedIn) return rtError('Codex ist nicht angemeldet. Führe im Terminal „codex login“ aus.', true)
+      const key = getSecret('openai')?.trim() ?? ''
       if (!existsSync(agent.projectPath)) return rtError(`Den Projektordner ${displayPath(agent.projectPath)} gibt es nicht mehr. Wähle ihn im Agent-Editor neu.`)
       const r = blockReason(agent)
       if (r) return rtError(r)
-      return { provider: 'openai', apiKey: '', modelID, auto: false, codex: true }
+      if (codex.isInstalled() && (key || codex.loginStatus().loggedIn)) {
+        return { provider: 'openai', apiKey: key, modelID, auto: false, codex: true }
+      }
+      if (key) {
+        return { provider: 'openai', apiKey: key, modelID, auto: false, codex: false }
+      }
+      if (!codex.isInstalled()) return rtError(`Hinterlege deinen OpenAI-API-Key in den Einstellungen oder installiere Codex auf ${where}. Mehr dazu in Einstellungen → KI-Anbieter → Codex.`, true)
+      return rtError('Hinterlege deinen OpenAI-API-Key in den Einstellungen oder melde Codex im Terminal mit „codex login“ an.', true)
     } else if (provider !== 'claudeCode') {
       return rtError(`${agent.name} arbeitet als Coding-Agent. Wähle im Agent-Editor ein Claude- oder OpenAI-Modell.`)
     }
@@ -151,6 +157,7 @@ function toolsFor(agent: Agent, provider: Provider, viaCodex: boolean): ToolEntr
     internal.push(teamSpec, chainSpec, ...orchestratorSpecsFor(agent))
   } else {
     groups.push('files')
+    if (isCoder(agent)) groups.push('coding')
     if (workspaceOf(agent).shared) groups.push('files-shared')
     groups.push('video', 'voiceover')
     internal.push(teamSpec, chainSpec, ...orchestratorSpecsFor(agent))
@@ -333,7 +340,7 @@ async function loop(agent: Agent, chat: Chat, store: Store, route: Route, ctx: R
           events = anthropic.stream({ apiKey: route.apiKey, model: modelID, system, messages: transcript, effort, tools, webSearch: agent.webSearch, container, signal: ctx.signal })
         } else if (provider === 'openai') {
           events = codexSession
-            ? codex.stream({ model: modelID, system, turns, agentName: agent.name, effort, coding: codexSession, webSearch: agent.webSearch, bridgeURL: bridge?.url ?? null, signal: ctx.signal })
+            ? codex.stream({ model: modelID, system, turns, agentName: agent.name, effort, coding: codexSession, webSearch: agent.webSearch, bridgeURL: bridge?.url ?? null, apiKey: route.apiKey || null, signal: ctx.signal })
             : openai.stream({ apiKey: route.apiKey, model: modelID, system, input: transcript, effort, tools, webSearch: agent.webSearch, signal: ctx.signal })
         } else {
           events = claudeCode.stream({
@@ -421,8 +428,8 @@ async function loop(agent: Agent, chat: Chat, store: Store, route: Route, ctx: R
       const finished = end as TurnEnd | null
       const output = finished?.outputTokens ?? (cancelled ? Math.floor((seg?.m.text.length ?? 0) / 4) : 0)
       if (finished?.inputTokens != null) input = finished.inputTokens
-      // Claude (Abo) is paid by the subscription; Codex with a ChatGPT login by the plan.
-      const pricing = viaCodex ? (codex.loginStatus().usesChatGPT ? undefined : modelFor(modelID))
+      // Claude (Abo) is paid by the subscription; Codex with a ChatGPT login (without an explicit API key) by the plan.
+      const pricing = viaCodex ? (!route.apiKey && codex.loginStatus().usesChatGPT ? undefined : modelFor(modelID))
         : provider === 'claudeCode' ? modelFor(modelID) : (modelFor(servedBy) ?? modelFor(modelID))
       const cost = (pricing ? modelCost(pricing, { inputTokens: input, outputTokens: output, cacheWriteTokens: cacheWrite, cacheReadTokens: cacheRead }) : 0)
         + (finished?.webSearches ?? 0) * webSearchPriceUSD
@@ -862,7 +869,7 @@ export async function condense(agent: Agent, chat: Chat, store: Store, route: Ro
   const ws = workspaceOf(agent)
   const events: AsyncIterable<StreamEvent> = route.codex
     ? codex.stream({ model: modelID, system, turns, agentName: agent.name, effort: agent.effort,
-      coding: { project: ws.root, resume: null, canWrite: false, writableDirs: [] }, webSearch: false, bridgeURL: null, signal })
+      coding: { project: ws.root, resume: null, canWrite: false, writableDirs: [] }, webSearch: false, bridgeURL: null, apiKey: route.apiKey || null, signal })
     : provider === 'anthropic'
     ? anthropic.stream({ apiKey: route.apiKey, model: modelID, system, messages: anthropic.messagesFrom(turns), effort: agent.effort, tools, webSearch: agent.webSearch, container: null, signal })
     : provider === 'openai'
@@ -882,7 +889,7 @@ export async function condense(agent: Agent, chat: Chat, store: Store, route: Ro
   const fin = end as TurnEnd | null
   if (fin?.inputTokens != null) input = fin.inputTokens
   const output = fin?.outputTokens ?? Math.floor(summary.length / 4)
-  const pricing = route.codex && codex.loginStatus().usesChatGPT ? undefined
+  const pricing = route.codex && !route.apiKey && codex.loginStatus().usesChatGPT ? undefined
     : provider === 'claudeCode' ? modelFor(modelID) : (modelFor(servedBy) ?? modelFor(modelID))
   store.put(newMessage({
     chatId: chat.id, role: 'system', text: summary, modelID: servedBy, inputTokens: input + cacheWrite + cacheRead, outputTokens: output,

@@ -69,14 +69,14 @@ function promptFrom(system: string, turns: Turn[], agentName: string, resume: bo
 
 function friendly(message: string): string {
   const l = message.toLowerCase()
-  if (/login|unauthorized|401|auth/.test(l)) return 'Codex ist nicht (mehr) angemeldet. Führe im Terminal „codex login“ aus.'
+  if (/login|unauthorized|401|auth/.test(l)) return 'Codex ist nicht angemeldet oder der OpenAI-API-Key wurde abgelehnt. Prüfe den API-Key in den Einstellungen oder führe im Terminal „codex login“ aus.'
   if (/usage limit|rate limit|quota/.test(l)) return `Dein Codex-Limit ist gerade erreicht: ${message}`
   return `Codex: ${message}`
 }
 
 export interface CodexRequest {
   model: string; system: string; turns: Turn[]; agentName: string; effort: Effort; coding: CodexSession
-  webSearch: boolean; bridgeURL: string | null; signal?: AbortSignal
+  webSearch: boolean; bridgeURL: string | null; apiKey?: string | null; signal?: AbortSignal
 }
 
 export function stream(r: CodexRequest): AsyncIterable<StreamEvent> {
@@ -103,9 +103,13 @@ export function stream(r: CodexRequest): AsyncIterable<StreamEvent> {
   args.push('-')
 
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: [dirname(exe), process.env.PATH ?? ''].join(delimiter) }
+  const apiKey = r.apiKey?.trim()
   if (subscriptionChat) {
     delete env.OPENAI_API_KEY
     delete env.CODEX_API_KEY
+  } else if (apiKey) {
+    env.OPENAI_API_KEY = apiKey
+    env.CODEX_API_KEY = apiKey
   }
   let buffer = '', sawText = false, done = false, lastError = ''
   const reported = new Set<string>()

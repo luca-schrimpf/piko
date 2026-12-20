@@ -16,7 +16,7 @@ import * as openai from './clients/openai'
 import * as claudeCode from './clients/claudeCode'
 import * as codex from './clients/codex'
 import { assistantTools } from './tools/assistant'
-import { fileTools, sharedFileTools } from './tools/files'
+import { fileTools, sharedFileTools, codingCommandTools } from './tools/files'
 import { cardTools, galleryTools, isImage } from './tools/gallery'
 import { canSummarize, needsSummary, respond, stop, summarize } from './engine'
 import { estimatedTokens } from './prompt'
@@ -139,7 +139,7 @@ async function refreshUsage(): Promise<void> {
 const workspaceBaseTemp = (): string => join(app.getPath('userData'), 'Claude')
 
 export function startRuntime(): void {
-  registerTools([...fileTools, ...sharedFileTools, ...assistantTools, ...galleryTools, ...cardTools])
+  registerTools([...fileTools, ...sharedFileTools, ...codingCommandTools, ...assistantTools, ...galleryTools, ...cardTools])
 
   handle('runtime.states', () => S.allStates())
   handle('runtime.send', (req) => {

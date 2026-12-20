@@ -1,10 +1,17 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join } from 'node:path'
 import { shell } from 'electron'
+import type { Agent } from '@shared/models'
+import { isCoder } from '@shared/models'
 import type { ToolSpec } from '../../tools/registry'
-import { displayPath, run, which } from '../../platform'
-import { readText, realPath, SHARED_PREFIX, FOLDERS_PREFIX, workspaceOf, type Workspace } from '../../library/workspace'
+import { displayPath, isWin, run, which } from '../../platform'
+import { readText, realPath, SHARED_PREFIX, FOLDERS_PREFIX, Workspace, workspaceOf } from '../../library/workspace'
 import { ToolError } from '../types'
+
+const targetWorkspace = (agent: Agent): Workspace => {
+  const ws = workspaceOf(agent)
+  return isCoder(agent) && agent.projectPath ? new Workspace(agent.projectPath, ws.shared, agent.name, []) : ws
+}
 
 // The agent's own folder (AgentTools.swift): list, read, search, write, delete, remember.
 
@@ -61,7 +68,7 @@ function fileApproval(verb: string) {
   return (a: Record<string, unknown>, agent: import('@shared/models').Agent): { title: string; detail: string; preview?: string } => {
     const path = String(a.path ?? '?')
     let detail: string
-    try { detail = displayPath(workspaceOf(agent).resolve(path)) } catch { detail = `~/Piko/${path}` }
+    try { detail = displayPath(targetWorkspace(agent).resolve(path)) } catch { detail = `~/Piko/${path}` }
     const content = typeof a.content === 'string' ? a.content : undefined
     return { title: `${agent.name} möchte ${verb}`, detail, preview: content === undefined ? undefined : content.length > 600 ? content.slice(0, 600) + ' …' : content }
   }
@@ -74,7 +81,7 @@ export const fileTools: ToolSpec[] = [
     properties: { path: { type: 'string', description: 'Relativer Pfad, z. B. "." oder "Wissen"' } },
     summary: (a) => { const p = String(a.path ?? ''); return { icon: 'folder', text: !p || p === '.' ? 'Schaut in den Ordner' : `Schaut in ${p}` } },
     async run(a, ctx) {
-      const ws = workspaceOf(ctx.agent); ws.prepare()
+      const ws = targetWorkspace(ctx.agent); if (!isCoder(ctx.agent)) ws.prepare()
       const dir = ws.resolve(str(a, 'path'))
       if (!existsSync(dir)) throw new ToolError(`Ordner nicht gefunden: ${ws.relative(dir)}`)
       const items = readdirSync(dir, { withFileTypes: true }).filter((e) => !e.name.startsWith('.')).sort((x, y) => x.name.localeCompare(y.name))
@@ -96,7 +103,7 @@ export const fileTools: ToolSpec[] = [
     properties: { path: { type: 'string', description: 'Relativer Pfad zur Datei' } },
     summary: (a) => ({ icon: 'file-text', text: `Liest ${String(a.path ?? '')}` }),
     async run(a, ctx) {
-      const ws = workspaceOf(ctx.agent); ws.prepare()
+      const ws = targetWorkspace(ctx.agent); if (!isCoder(ctx.agent)) ws.prepare()
       const file = ws.resolve(str(a, 'path'))
       if (!existsSync(file)) throw new ToolError(`Datei nicht gefunden: ${ws.relative(file)}`)
       const text = await textOf(file)
@@ -113,7 +120,7 @@ export const fileTools: ToolSpec[] = [
     async run(a, ctx) {
       const query = str(a, 'query').trim()
       if (!query) throw new ToolError('Leerer Suchbegriff.')
-      const ws = workspaceOf(ctx.agent); ws.prepare()
+      const ws = targetWorkspace(ctx.agent); if (!isCoder(ctx.agent)) ws.prepare()
       const files: string[] = []
       for (const r of [ws.root, ...ws.sharedRoots]) walk(r, files)
       const hits: string[] = [], needle = query.toLowerCase()
@@ -140,7 +147,7 @@ export const fileTools: ToolSpec[] = [
     summary: (a) => ({ icon: 'square-pen', text: `Speichert ${String(a.path ?? '')}` }),
     approval: fileApproval('eine Datei speichern'),
     async run(a, ctx) {
-      const ws = workspaceOf(ctx.agent); ws.prepare()
+      const ws = targetWorkspace(ctx.agent); if (!isCoder(ctx.agent)) ws.prepare()
       const file = ws.resolve(str(a, 'path'))
       if (ws.isShared(file)) checkUnchanged(file, ws)
       mkdirSync(dirname(file), { recursive: true })
@@ -156,7 +163,7 @@ export const fileTools: ToolSpec[] = [
     summary: (a) => ({ icon: 'trash-2', text: `Legt ${String(a.path ?? '')} in den Papierkorb` }),
     approval: fileApproval('eine Datei in den Papierkorb legen'),
     async run(a, ctx) {
-      const ws = workspaceOf(ctx.agent); ws.prepare()
+      const ws = targetWorkspace(ctx.agent); if (!isCoder(ctx.agent)) ws.prepare()
       const file = ws.resolve(str(a, 'path'))
       if (file === realPath(ws.root) || ws.sharedRoots.some((r) => realPath(r) === file)) throw new ToolError('Der ganze Ordner kann nicht gelöscht werden.')
       if (ws.isShared(file)) checkUnchanged(file, ws)
@@ -192,5 +199,36 @@ export const sharedFileTools: ToolSpec[] = [{
     if (!note) throw new ToolError('Leere Notiz.')
     appendLine(`- ${note} (${ws.agentName}, ${today()})\n`, ws.shared.memoryFile, `# Gemeinsames Gedächtnis – ${ws.shared.name}\n\n`)
     return 'Für alle im Ordner gemerkt.'
+  }
+}]
+
+/** Shell command tool for coding agents running directly via API without Codex/Claude Code CLI. */
+export const codingCommandTools: ToolSpec[] = [{
+  name: 'run_command', group: 'coding', alwaysFlag: 'allowCommands',
+  description: 'Führt einen Shell-Befehl im Projektordner aus (z. B. node, npm, npx, python, ffmpeg) und gibt stdout/stderr sowie den Exit-Code zurück.',
+  properties: {
+    command: { type: 'string', description: 'Der auszuführende Befehl' },
+    purpose: { type: 'string', description: 'Kurze Beschreibung, wofür der Befehl ist' }
+  },
+  summary: (a) => ({ icon: 'terminal', text: String(a.purpose ?? '').trim() || String(a.command ?? '').slice(0, 60) }),
+  approval: (a, agent) => {
+    const cmd = String(a.command ?? '')
+    return {
+      title: `${agent.name} möchte einen Befehl im Projekt ausführen`,
+      detail: `${String(a.purpose ?? '').trim() || 'Befehl'} · ${displayPath(agent.projectPath)}`,
+      preview: cmd.length > 900 ? cmd.slice(0, 900) + ' …' : cmd
+    }
+  },
+  async run(a, ctx) {
+    const command = str(a, 'command').trim()
+    if (!command) throw new ToolError('Leerer Befehl.')
+    const cwd = ctx.agent.projectPath || ctx.workspace
+    const exe = isWin ? 'powershell.exe' : '/bin/sh'
+    const args = isWin ? ['-NoProfile', '-NonInteractive', '-Command', command] : ['-c', command]
+    const r = await run(exe, args, { cwd, timeoutMs: 300_000, signal: ctx.signal })
+    const out = [r.stdout.trim(), r.stderr.trim()].filter(Boolean).join('\n')
+    const clipped = out.length > 20_000 ? out.slice(0, 20_000) + '\n… (gekürzt)' : out
+    if (r.code !== 0) throw new ToolError(`Befehl fehlgeschlagen (Exit-Code ${r.code}):\n${clipped || '(keine Ausgabe)'}`)
+    return clipped || 'Erledigt (Exit-Code 0).'
   }
 }]

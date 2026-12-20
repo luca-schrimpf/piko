@@ -91,6 +91,10 @@ export function systemPrompt(agent: Agent, opts: { viaClaudeCode?: boolean; viaC
     return parts.join('\n\n')
   }
 
+  if (isCoder(agent) && !viaCC) {
+    parts.push(`Du bist ein Coding-Agent und arbeitest direkt im Projekt ${displayPath(agent.projectPath)} auf dem ${computer} des Nutzers – mit deinen Datei-Werkzeugen (list_files, read_file, search_files, write_file, delete_file) und run_command für Befehle im Projektordner (z. B. node, npm, npx, python, ffmpeg). Datei-Änderungen und Befehle zeigt Piko dem Nutzer zur Freigabe. Lies zuerst betroffene Dateien, arbeite gezielt und prüfe dein Ergebnis (z. B. Build oder Render). Starte keine Befehle, die nicht von selbst enden (z. B. Dev-Server). Antworte auf Deutsch.`)
+  }
+
   if (agent.isMain) {
     const others = agents.list().filter((a) => !a.isMain)
     const team = others.length ? others.map(describeAgent).join('\n') : 'Noch keine.'

@@ -61,7 +61,7 @@ export const teamSpec: InternalSpec = {
       task: { type: 'string', description: 'Vollständiger, abgegrenzter Auftrag: was genau suchen, wo, und was zurückkommen soll' },
       level: { type: 'string', enum: levels, description: 'Wie viel Denkarbeit: „leicht“ für Sammeln und Auflisten, „normal“ für Recherche und Auswerten (Standard), „stark“ nur für schwierige Analyse' },
       skills: { type: 'array', items: { type: 'string' }, description: 'Passende Skills aus list_skills, sonst leer' }
-    }, required: ['name', 'task'], additionalProperties: false } },
+    }, required: ['name', 'task', 'level', 'skills'], additionalProperties: false } },
     lead_level: { type: 'string', enum: levels, description: 'Denkarbeit der Teamleitung beim Zusammenführen; meist „stark“' }
   }
 }
