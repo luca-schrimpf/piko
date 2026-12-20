@@ -293,14 +293,16 @@ private struct VoiceDescriptionEditor: View {
     @State private var text = ""
 
     var body: some View {
-        let design = session.model.kind == .qwenDesign
+        let own = session.model.kind == .qwenDesign && session.voice.voiceID == QwenSpeech.ownVoiceID
         VStack(alignment: .leading, spacing: 10) {
             Text("Stimme beschreiben")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.textStrong)
-            Text(design
-                 ? "So soll die Stimme klingen: Alter, Muttersprache, Stimmung, Tempo und eine Besonderheit. Leer = natürliche deutsche Sprecherin."
-                 : "So soll \(session.voice.name) sprechen, z. B. Stimmung und Tempo. Für Deutsch ohne Akzent nimm das Modell „Qwen3-TTS Stimmdesign“.")
+            Text(own
+                 ? "So soll deine eigene Stimme klingen: Frau oder Mann, Alter, Stimmung, Tempo und eine Besonderheit. Deutsch ohne Akzent ist automatisch dabei."
+                 : session.model.kind == .qwenDesign
+                 ? "Optional: So soll \(session.voice.name) sprechen, z. B. Stimmung, Tempo, Stil. Leer = natürlich."
+                 : "Optional: So soll \(session.voice.name) sprechen, z. B. Stimmung und Tempo. Für Deutsch ohne Akzent nimm das Modell „Qwen3-TTS Stimmdesign“.")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -332,6 +334,10 @@ private struct VoiceDescriptionEditor: View {
                     .help(template.text)
                 }
             }
+            Text("Tipp: Im Text selbst wirken Regieanweisungen in eckigen Klammern für den folgenden Satz, z. B. [lacht], [flüstert], [aufgeregt] oder [Pause 2s].")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Leeren") { text = "" }
                     .controlSize(.small)

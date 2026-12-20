@@ -9,9 +9,9 @@ enum VoiceoverTools {
     static let maxSegments = 60
     static let maxCharacters = 60_000
     /// Rough price of gpt-4o-mini-tts per minute of speech (USD), for the approval card and the cost counter.
-    static let openAIPerMinute = 0.015
+    nonisolated static let openAIPerMinute = 0.015
     /// Characters of German narration per minute, for estimates before anything is recorded.
-    static let charactersPerMinute = 900.0
+    nonisolated static let charactersPerMinute = 900.0
 
     static let specs: [ToolSpec] = [
         ToolSpec(name: name,
@@ -20,7 +20,11 @@ enum VoiceoverTools {
                  eines Erklärvideos oder Podcasts. Ein Abschnitt pro Szene ergibt je eine Datei; zurück kommen die Pfade und die Länge jeder Datei \
                  in Sekunden, damit du Szenen genau auf die Stimme schneiden kannst. Kostet Geld (OpenAI etwa 1–2 Cent pro Minute, \
                  ElevenLabs ein Credit pro Zeichen; Piko-Stimmen sind gratis); der Nutzer gibt es vorher frei. Schreib den Text so, wie er gesprochen werden soll \
-                 (Zahlen und Abkürzungen ausgeschrieben, keine Markdown-Zeichen, keine Regieanweisungen im Text).
+                 (Zahlen und Abkürzungen ausgeschrieben, keine Markdown-Zeichen). Regieanweisungen gehören in eckige Klammern direkt in den Text \
+                 und gelten für den folgenden Satz: [lacht], [kichert], [flüstert], [seufzt], [aufgeregt], [traurig], [ironisch], [nachdenklich] usw.; \
+                 Pausen als [Pause], [kurze Pause], [lange Pause] oder [Pause 2s]. Piko liest sie nicht vor, sondern setzt sie um (Qwen3-TTS und \
+                 ElevenLabs spielen sie, OpenAI nimmt sie als Anweisung, Pocket TTS und Supertonic machen nur die Pausen). Sparsam einsetzen, \
+                 etwa eine Anweisung alle paar Sätze, an den Stellen, wo sie wirklich wirkt.
                  """,
                  properties: [
                     "segments": ["type": "array", "description": "Abschnitte in Reihenfolge, 1 bis \(maxSegments); jeder wird eine eigene Datei",
@@ -34,10 +38,10 @@ enum VoiceoverTools {
                     "folder": ["type": "string", "description": "Zielordner, relativ zu deinem Ordner (bei Coding-Agenten zum Projekt), z. B. „Doku/Sprecher“"],
                     "engine": ["type": "string", "enum": ["", "openai", "elevenlabs", "local"],
                                "description": "Anbieter; leer = deine eingestellte Stimme, sonst OpenAI (günstig), sonst ElevenLabs; local = Piko-Stimmen auf dem Mac (gratis: Qwen3-TTS mit Emotionen nach Anweisung, Pocket TTS Deutsch/English mit 19 sehr natürlichen Stimmen, Supertonic-3 mit 31 Sprachen)"],
-                    "voice": ["type": "string", "description": "OpenAI: Stimmenname (cedar, marin, onyx, ash, ballad …); ElevenLabs: Name oder ID einer Stimme aus dem Konto; Piko: „Beschriebene Stimme“ (Qwen3-TTS Stimmdesign, deutsch ohne Akzent), Qwen3-TTS „Ryan“, „Aiden“ …, Pocket TTS „Alba“, „Anna“, „Marius“, „Javert“, „George“ …, Supertonic „Weiblich 1“ bis „Männlich 5“; leer = Standard"],
+                    "voice": ["type": "string", "description": "OpenAI: Stimmenname (cedar, marin, onyx, ash, ballad …); ElevenLabs: Name oder ID einer Stimme aus dem Konto; Piko: Qwen3-TTS Stimmdesign (deutsch ohne Akzent) „Lena“, „Sophie“, „Clara“ (Frauen), „Jonas“, „Felix“, „Thomas“ (Männer) oder „Eigene Stimme“ (klingt wie style), Qwen3-TTS „Ryan“, „Aiden“ …, Pocket TTS „Alba“, „Anna“, „Marius“, „Javert“, „George“ …, Supertonic „Weiblich 1“ bis „Männlich 5“; leer = Standard"],
                     "language": ["type": "string", "description": "Nur Piko-Stimmen: Sprache als Code (de, en, fr …); leer = erkennt Piko am Text"],
-                    "style": ["type": "string", "description": "OpenAI und Qwen3-TTS (Piko): wie gesprochen wird, auch Emotionen; bei „Qwen3-TTS Stimmdesign“ die Stimme selbst, z. B. „Deutsche Muttersprachlerin, Mitte 20, akzentfreies Hochdeutsch, begeistert“, z. B. „Ruhiger, tiefer Doku-Erzähler, langsam, mit Pausen an Spannungsstellen“; leer = natürlich erzählend"],
-                    "emotional": ["type": "boolean", "description": "Mit Emotionen sprechen: OpenAI spielt die Gefühle des Textes, ElevenLabs nimmt Eleven v4 (dann darfst du englische Audio-Tags wie [excited], [whispers], [laughs], [sighs] in den Text setzen, sparsam), Qwen3-TTS spielt die Gefühle (genauer über style), Pocket TTS spricht lebendiger; Supertonic kann das nicht. Weglassen = Einstellung des Nutzers"],
+                    "style": ["type": "string", "description": "OpenAI und Qwen3-TTS (Piko): wie gesprochen wird, auch Emotionen; bei „Eigene Stimme“ (Stimmdesign) die Stimme selbst, z. B. „Deutsche Muttersprachlerin, Mitte 20, akzentfreies Hochdeutsch, begeistert“; sonst z. B. „Ruhiger, tiefer Doku-Erzähler, langsam, mit Pausen an Spannungsstellen“; leer = natürlich erzählend"],
+                    "emotional": ["type": "boolean", "description": "Mit Emotionen sprechen: OpenAI spielt die Gefühle des Textes, ElevenLabs nimmt Eleven v4 (Regieanweisungen in eckigen Klammern wirken dort besonders gut), Qwen3-TTS spielt die Gefühle (genauer über style), Pocket TTS spricht lebendiger; Supertonic kann das nicht. Weglassen = Einstellung des Nutzers"],
                  ],
                  needsApproval: false),
     ]
@@ -54,7 +58,9 @@ enum VoiceoverTools {
         return """
         Sprecher: Mit \(tool) sprichst du Text mit einer echten KI-Stimme als MP3 ein (OpenAI günstig, ElevenLabs am natürlichsten, Piko-Stimmen gratis auf dem Mac). \
         Teil den Text nach Szenen in Abschnitte; die zurückgegebenen Längen nimmst du als Szenenlängen. \
-        Nimm zuerst einen kurzen Abschnitt als Probe auf, wenn die Stimme noch nicht feststeht, und erst nach dem OK des Nutzers alles.
+        Nimm zuerst einen kurzen Abschnitt als Probe auf, wenn die Stimme noch nicht feststeht, und erst nach dem OK des Nutzers alles. \
+        Sprecherskripte schreibst du mit Regieanweisungen in eckigen Klammern im Fließtext, z. B. „[aufgeregt] Das glaubt ihr nicht! \
+        [Pause] [flüstert] Aber es stimmt.“ – auch wenn du ein Skript nur im Chat zeigst, damit der Nutzer es direkt einsprechen kann.
         """
     }
 

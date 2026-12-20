@@ -203,7 +203,7 @@ enum LocalVoices {
 
     static let qwenDesign = Model(
         id: "qwen3-tts-design", name: "Qwen3-TTS Stimmdesign",
-        blurb: String(localized: "Stimme nach deiner Beschreibung, z. B. deutsche Muttersprache ohne Akzent · mit Vorlagen · braucht 16 GB Arbeitsspeicher"),
+        blurb: String(localized: "Deutsch ohne Akzent · 6 feste Stimmen (3 Frauen, 3 Männer) oder eine eigene nach Beschreibung · braucht 16 GB Arbeitsspeicher"),
         license: String(localized: "Modell von Alibaba Qwen, Apache 2.0 – frei auch für Videos"),
         kind: .qwenDesign, languages: ["de", "en", "fr", "es", "it", "pt", "ru", "ja", "ko", "zh"], adjustableSpeed: false,
         repo: "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit", revision: "f90d617701d9f7f4ca499291e0b57f2b3c2fd2ee",
@@ -223,8 +223,11 @@ enum LocalVoices {
             File(path: "speech_tokenizer/model.safetensors", size: 682_293_092,
                  sha256: "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258"),
         ],
-        voices: [Voice(model: "qwen3-tts-design", voiceID: "design", name: String(localized: "Beschriebene Stimme"),
-                       detail: String(localized: "klingt, wie du sie beschreibst"))])
+        voices: QwenSpeech.designVoices.map {
+            Voice(model: "qwen3-tts-design", voiceID: $0.id, name: $0.name,
+                  detail: ($0.female ? String(localized: "Frauenstimme") : String(localized: "Männerstimme")) + " · " + $0.detail)
+        } + [Voice(model: "qwen3-tts-design", voiceID: QwenSpeech.ownVoiceID, name: String(localized: "Eigene Stimme"),
+                   detail: String(localized: "klingt, wie du sie unter „Stimme beschreiben“ beschreibst"))])
 
     static let models = [pocketGerman, qwenDesign, qwen, pocketEnglish, supertonic]
 
@@ -299,8 +302,48 @@ final class LocalSpeech: @unchecked Sendable {
     /// more varied delivery where the model can do that (Pocket TTS).
     /// `instruction`: how to speak, for models that take directions (Qwen3-TTS); `expressive` without one uses a
     /// general "with emotion" direction.
+    /// Stage directions in the text ([lacht], [Pause 2s], see `SpeechScript`) are acted by Qwen3-TTS and left out by
+    /// the others; pauses become silence everywhere.
     func samples(_ text: String, voice stored: String, language: String, speed: Double = 1,
                  expressive: Bool = false, instruction: String? = nil) async throws -> ([Float], Int) {
+        guard SpeechScript.hasDirections(text) else {
+            return try await render(text, voice: stored, language: language, speed: speed, expressive: expressive,
+                                    instruction: instruction, direction: nil)
+        }
+        var parts = SpeechScript.parts(text)
+        let acts = LocalVoices.model(LocalVoices.split(stored).model).map(LocalVoices.describesVoice) ?? false
+        if !acts {
+            // Voices that can't act: one take per stretch between pauses, without the directions.
+            var merged: [SpeechScript.Part] = []
+            for part in parts {
+                if let last = merged.last, part.pause == 0, !last.text.isEmpty {
+                    merged[merged.count - 1].text += " " + part.text
+                } else {
+                    merged.append(SpeechScript.Part(pause: part.pause, text: part.text))
+                }
+            }
+            parts = merged
+        }
+        var samples: [Float] = []
+        var rate = 24_000
+        var silence = 0.0
+        for part in parts {
+            silence += part.pause
+            guard !part.text.isEmpty else { continue }
+            let (audio, partRate) = try await render(part.text, voice: stored, language: language, speed: speed,
+                                                     expressive: expressive, instruction: instruction,
+                                                     direction: part.direction)
+            rate = partRate
+            if !samples.isEmpty || silence > 0 { samples += [Float](repeating: 0, count: Int(silence * Double(rate))) }
+            samples += audio
+            silence = 0
+        }
+        samples += [Float](repeating: 0, count: Int(silence * Double(rate)))
+        return (samples, rate)
+    }
+
+    private func render(_ text: String, voice stored: String, language: String, speed: Double,
+                        expressive: Bool, instruction: String?, direction: String?) async throws -> ([Float], Int) {
         let (modelID, voiceID) = LocalVoices.split(stored)
         guard let model = LocalVoices.model(modelID) else { throw Failure(message: "Unbekanntes Sprachmodell.") }
         guard LocalVoices.isInstalled(model) else {
@@ -308,9 +351,9 @@ final class LocalSpeech: @unchecked Sendable {
         }
         if LocalVoices.describesVoice(model) {
             let given = instruction.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
-            let direction = given ?? (expressive && model.kind == .qwen ? QwenSpeech.emotionalInstruction : nil)
+            let how = given ?? (expressive && model.kind == .qwen ? QwenSpeech.emotionalInstruction : nil)
             return try await QwenSpeech.shared.samples(text, model: model, speaker: voiceID, language: model.language(language),
-                                                       description: direction)
+                                                       description: how, direction: direction)
         }
         let flag = Flag()
         return try await withTaskCancellationHandler {

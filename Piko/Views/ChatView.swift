@@ -777,7 +777,7 @@ struct ChatView: View {
     private var placeholder: String {
         if recordsVoice {
             if voice.needsFirstModel { return String(localized: "Erst oben ein Sprachmodell laden, dann kannst du hier Text einsprechen") }
-            return voice.installed ? String(localized: "Text zum Einsprechen – ↩ spricht ein, ⇧↩ neue Zeile")
+            return voice.installed ? String(localized: "Text zum Einsprechen, gern mit [lacht] oder [Pause] – ↩ spricht ein, ⇧↩ neue Zeile")
                 : String(localized: "Text zum Einsprechen")
         }
         return busy ? String(localized: "\(agent.name) arbeitet … ⌘. stoppt") : String(localized: "Nachricht an \(agent.name) – ⇧↩ für neue Zeile")
