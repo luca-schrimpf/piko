@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 
 /// Puts text into the text field the user has focused in any app (via the clipboard and ⌘V),
-/// and finds where the caret is, so a ghost can fly there. Both need the Accessibility permission.
+/// and finds where the caret is, so an orb can fly there. Both need the Accessibility permission.
 @MainActor
 enum TextInserter {
     static var isTrusted: Bool { AXIsProcessTrusted() }

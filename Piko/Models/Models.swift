@@ -62,8 +62,9 @@ final class Agent {
     var role: String
     var systemPrompt: String
     var colorHex: String
-    var faceRaw: String = GhostFace.classic.rawValue
-    var accessoryRaw: String = GhostAccessory.none.rawValue
+    var faceRaw: String = OrbFace.classic.rawValue
+    /// Unused since the orb redesign (accessories are no longer drawn). Kept so existing stores open unchanged.
+    var accessoryRaw: String = "none"
     /// Folder name under ~/Piko (set on first use, see `Agent.workspace`).
     var workspaceFolder: String = ""
     /// "Immer erlauben": write and delete files without asking.
@@ -150,14 +151,9 @@ final class Agent {
         return projectPath.hasPrefix(home) ? "~" + projectPath.dropFirst(home.count) : projectPath
     }
 
-    var face: GhostFace {
-        get { GhostFace(rawValue: faceRaw) ?? .classic }
+    var face: OrbFace {
+        get { OrbFace(rawValue: faceRaw) ?? .classic }
         set { faceRaw = newValue.rawValue }
-    }
-
-    var accessory: GhostAccessory {
-        get { GhostAccessory(rawValue: accessoryRaw) ?? .none }
-        set { accessoryRaw = newValue.rawValue }
     }
 
     var effort: Effort {

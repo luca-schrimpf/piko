@@ -90,7 +90,7 @@ struct PlanCard: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
-            GhostView(agent: plan.actor, mood: .waiting, size: 34)
+            OrbView(agent: plan.actor, mood: .waiting, size: 34)
                 .frame(width: 38, height: 38)
             VStack(alignment: .leading, spacing: 3) {
                 Text(team.isChain ? "\(plan.actor.name) möchte eine Arbeitskette starten: \(team.title)"
@@ -218,7 +218,7 @@ struct TeamProgressCard: View {
     }
 
     private func row(_ member: TeamRun.Member, isLead: Bool = false) -> some View {
-        let mood: GhostMood = switch member.state {
+        let mood: OrbMood = switch member.state {
         case .queued: .idle
         case .done: .happy
         case .failed: .error
@@ -232,7 +232,7 @@ struct TeamProgressCard: View {
         case .working: runtime.step[member.id] ?? String(localized: "recherchiert")
         }
         return HStack(spacing: 10) {
-            GhostView(color: Color(hex: team.colorHex), mood: mood, size: 18, animated: member.state == .working,
+            OrbView(color: Color(hex: team.colorHex), mood: mood, size: 18, animated: member.state == .working,
                       seed: Double(abs(member.id.hashValue % 97)))
                 .frame(width: 20, height: 20)
                 .opacity(member.state == .queued ? 0.45 : 1)

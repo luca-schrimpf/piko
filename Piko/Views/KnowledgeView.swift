@@ -27,7 +27,7 @@ struct KnowledgeView: View {
                                 selectedAgentID = item.id
                             } label: {
                                 HStack(spacing: 10) {
-                                    GhostView(agent: item, mood: .idle, size: 28, animated: false)
+                                    OrbView(agent: item, mood: .idle, size: 28, animated: false)
                                         .frame(width: 32, height: 32)
                                     Text(item.name)
                                         .font(.system(size: 14, weight: .medium))
@@ -75,7 +75,7 @@ private struct AgentKnowledgePanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 HStack(spacing: 16) {
-                    GhostView(agent: agent, mood: .idle, size: 48)
+                    OrbView(agent: agent, mood: .idle, size: 48)
                         .frame(width: 54, height: 54)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Wissen von \(agent.name)")

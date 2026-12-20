@@ -3,7 +3,7 @@ import AppKit
 
 /// Piko app icon: the pale logo orb with its face on a graphite tile.
 /// Build (needs the app built first, for its metallib):
-///   swiftc -parse-as-library -o icon Piko/Mascot/GhostView.swift Piko/Design/Theme.swift Piko/Models/Models.swift Piko/Views/Presence.swift tools/AppIcon-render.swift
+///   swiftc -parse-as-library -o icon Piko/Mascot/OrbView.swift Piko/Design/Theme.swift Piko/Models/Models.swift Piko/Views/Presence.swift tools/AppIcon-render.swift
 ///   ./icon out.png build/dd/Build/Products/Debug/Piko.app/Contents/Resources/default.metallib
 struct Icon: View {
     var body: some View {
@@ -12,7 +12,7 @@ struct Icon: View {
             let tile = RoundedRectangle(cornerRadius: 185, style: .continuous)
             ZStack {
                 LinearGradient(colors: [Color(hex: "#232326"), Color(hex: "#0F0F11")], startPoint: .top, endPoint: .bottom)
-                GhostView.logo(size: 600, animated: false)
+                OrbView.logo(size: 600, animated: false)
                     .offset(y: 6)
             }
             .frame(width: 824, height: 824)
@@ -27,7 +27,7 @@ struct Icon: View {
 
 @MainActor func run() {
     let args = CommandLine.arguments
-    GhostView.shaders = ShaderLibrary(url: URL(fileURLWithPath: args[2]))
+    OrbView.shaders = ShaderLibrary(url: URL(fileURLWithPath: args[2]))
     let r = ImageRenderer(content: Icon().environment(\.displayScale, 1))
     r.scale = 1
     guard let cg = r.cgImage else { print("render failed"); return }

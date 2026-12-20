@@ -61,7 +61,7 @@ struct SkillsView: View {
 
                 if library.skills.isEmpty {
                     VStack(spacing: 10) {
-                        GhostView(color: Theme.text, mood: .sleeping, size: 44)
+                        OrbView(color: Theme.text, mood: .sleeping, size: 44)
                         Text("Noch keine Skills.\nFüge welche über + hinzu, z. B. aus einem GitHub-Repository oder von Claude Code auf diesem Mac.")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.muted)
@@ -474,7 +474,7 @@ private struct SkillDetail: View {
                     VStack(spacing: 2) {
                         ForEach(agents) { agent in
                             HStack(spacing: 10) {
-                                GhostView(agent: agent, mood: .idle, size: 24, animated: false)
+                                OrbView(agent: agent, mood: .idle, size: 24, animated: false)
                                     .frame(width: 28, height: 28)
                                 Text(agent.name)
                                     .font(.system(size: 14, weight: .medium))

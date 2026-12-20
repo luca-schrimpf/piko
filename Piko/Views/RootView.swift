@@ -149,8 +149,8 @@ struct RailView: View {
                 .padding(.top, 4)
                 .padding(.bottom, 20)
 
-            // Piko's white logo ghost, the same as the app icon.
-            GhostView.logo(size: 28)
+            // Piko's white logo orb, the same as the app icon.
+            OrbView.logo(size: 28)
                 .padding(.bottom, 16)
 
             ForEach(AppSection.allCases) { item in

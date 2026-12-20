@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// The panel behind Piko's menu bar ghost: who's doing what, the next automations, open/quit.
+/// The panel behind Piko's menu bar orb: who's doing what, the next automations, open/quit.
 struct MenuBarView: View {
     @Environment(AgentRuntime.self) private var runtime
     @Environment(Scheduler.self) private var scheduler
@@ -18,7 +18,7 @@ struct MenuBarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                GhostView(color: Theme.text, mood: agents.contains { runtime.isBusy($0.id) } ? .writing : .idle, size: 30)
+                OrbView(color: Theme.text, mood: agents.contains { runtime.isBusy($0.id) } ? .writing : .idle, size: 30)
                     .frame(width: 34, height: 34)
                 Text("Piko")
                     .font(.display(17, .medium))
@@ -33,7 +33,7 @@ struct MenuBarView: View {
                         open(agent)
                     } label: {
                         HStack(spacing: 10) {
-                            GhostView(agent: agent, mood: presence.mood, size: 22, animated: runtime.isBusy(agent.id))
+                            OrbView(agent: agent, mood: presence.mood, size: 22, animated: runtime.isBusy(agent.id))
                                 .frame(width: 26, height: 26)
                             Text(agent.name)
                                 .font(.system(size: 13, weight: .medium))

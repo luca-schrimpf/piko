@@ -49,7 +49,7 @@ struct ChatView: View {
     }
 
     private var messages: [Message] { currentChat?.sortedMessages ?? [] }
-    private var activity: GhostMood? { runtime.activity[agent.id] }
+    private var activity: OrbMood? { runtime.activity[agent.id] }
     private var busy: Bool { runtime.isBusy(agent.id) }
     /// Videos the agent showed in this chat (still on disk), newest first, for the studio's "Aus diesem Chat".
     private var chatVideos: [URL] {
@@ -154,7 +154,7 @@ struct ChatView: View {
     private var header: some View {
         // The orb sits outside ViewThatFits: every candidate row stays alive there, and five orbs drew at once.
         HStack(spacing: 12) {
-            GhostView(agent: agent, mood: presence.mood, size: 42, gaze: true)
+            OrbView(agent: agent, mood: presence.mood, size: 42, gaze: true)
                 .frame(width: 48, height: 48)
             ViewThatFits(in: .horizontal) {
                 headerRow(level: 0)
@@ -468,8 +468,8 @@ struct ChatView: View {
         }()
         return HStack(spacing: 12) {
             HStack(spacing: -10) {
-                ForEach(helpers.isEmpty ? [agent] : Array(helpers.prefix(3))) { ghost in
-                    GhostView(agent: ghost, mood: runtime.activity[ghost.id] ?? .thinking, size: 30)
+                ForEach(helpers.isEmpty ? [agent] : Array(helpers.prefix(3))) { member in
+                    OrbView(agent: member, mood: runtime.activity[member.id] ?? .thinking, size: 30)
                         .frame(width: 30, height: 30)
                 }
             }
@@ -523,7 +523,7 @@ struct ChatView: View {
 
     private var emptyHint: some View {
         VStack(spacing: 12) {
-            GhostView(agent: agent, mood: .idle, size: 72, gaze: true)
+            OrbView(agent: agent, mood: .idle, size: 72, gaze: true)
                 .padding(.bottom, 6)
             Text("Neuer Chat mit \(agent.name)")
                 .font(.display(18, .medium))
@@ -1194,6 +1194,14 @@ struct MessageRow: View {
     /// Tool rows: diff or command output unfolded.
     @State private var showDetail = false
 
+    /// Tool rows of a helper agent store its colour as "orb:#RRGGBB" ("ghost:" in rows saved before the orb redesign).
+    static func orbColor(_ icon: String) -> String? {
+        for prefix in ["orb:", "ghost:"] where icon.hasPrefix(prefix) {
+            return String(icon.dropFirst(prefix.count))
+        }
+        return nil
+    }
+
     private var meta: String? {
         guard let id = message.modelID else { return nil }
         var parts = [(message.autoRouted ? "Auto · " : "") + ModelCatalog.displayName(for: id)]
@@ -1343,9 +1351,9 @@ struct MessageRow: View {
             withAnimation(Theme.easeEnter) { showDetail.toggle() }
         } label: {
             HStack(spacing: 8) {
-                if message.icon.hasPrefix("ghost:") {
-                    // A helper agent at work: its ghost in its colour.
-                    GhostView(color: Color(hex: String(message.icon.dropFirst(6))), mood: .idle, size: 18, animated: false)
+                if let hex = Self.orbColor(message.icon) {
+                    // A helper agent at work: its orb in its colour.
+                    OrbView(color: Color(hex: hex), mood: .idle, size: 18, animated: false)
                         .frame(width: 18, height: 18)
                 } else {
                     Image(systemName: message.icon.isEmpty ? "wrench.and.screwdriver" : message.icon)
@@ -1379,7 +1387,7 @@ struct MessageRow: View {
 
     @ViewBuilder private var assistantRow: some View {
             HStack(alignment: .top, spacing: 12) {
-                GhostView(agent: agent, mood: .idle, size: 30, animated: false)
+                OrbView(agent: agent, mood: .idle, size: 30, animated: false)
                     .frame(width: 30, height: 30)
                 VStack(alignment: .leading, spacing: 6) {
                     if Speaker.shared.revealID == message.id {
@@ -1515,7 +1523,7 @@ struct ApprovalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                GhostView(agent: agent, mood: .waiting, size: 34)
+                OrbView(agent: agent, mood: .waiting, size: 34)
                     .frame(width: 38, height: 38)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(approval.title)

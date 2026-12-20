@@ -2,19 +2,19 @@ import Foundation
 import Observation
 import SwiftData
 
-/// Live, non-persisted state of agents: what each ghost is doing, running requests, open approvals and errors.
+/// Live, non-persisted state of agents: what each orb is doing, running requests, open approvals and errors.
 /// Lives app-wide, so an answer keeps running when you switch to another agent.
 @MainActor
 @Observable
 final class AgentRuntime {
-    var activity: [UUID: GhostMood] = [:]
+    var activity: [UUID: OrbMood] = [:]
     /// Last problem per agent, shown above the composer until the next attempt.
     var errors: [UUID: RuntimeError] = [:]
     /// A tool call waiting for the user's OK, keyed by the agent whose chat started the run.
     var approvals: [UUID: Approval] = [:]
     /// Further approvals for the same owner (helpers working in parallel), shown one after another.
     private var queuedApprovals: [UUID: [Approval]] = [:]
-    /// Tasks flying between agents right now (drawn as a small ghost in the agent list).
+    /// Tasks flying between agents right now (drawn as a small orb in the agent list).
     private(set) var handoffs: [Handoff] = []
     private var tasks: [UUID: Task<Void, Never>] = [:]
     /// Agents currently working on a task from Piko → the agent that asked.
@@ -48,7 +48,7 @@ final class AgentRuntime {
         let from: UUID
         let to: UUID
         let colorHex: String
-        let face: GhostFace
+        let face: OrbFace
         let returning: Bool
         let start = Date.now
         static let duration = 0.9
@@ -91,7 +91,7 @@ final class AgentRuntime {
         let auto: Bool
     }
 
-    func set(_ mood: GhostMood?, for agentID: UUID) {
+    func set(_ mood: OrbMood?, for agentID: UUID) {
         activity[agentID] = mood
     }
 
@@ -780,7 +780,7 @@ final class AgentRuntime {
                 let names = others.map(\.name).joined(separator: ", ")
                 throw ToolError("Keinen Agenten „\(name)“ gefunden. Vorhanden: \(names.isEmpty ? "keine" : names).")
             }
-            row.icon = "ghost:\(target.colorHex)"
+            row.icon = "orb:\(target.colorHex)"
             return try await delegate(task, to: target, from: agent, context: context, owner: owner)
 
         case "ask_agents":
@@ -800,7 +800,7 @@ final class AgentRuntime {
                 }
                 jobs.append((target, entry.task))
             }
-            if let first = jobs.first { row.icon = "ghost:\(first.target.colorHex)" }
+            if let first = jobs.first { row.icon = "orb:\(first.target.colorHex)" }
             // All helpers start at once; each answer (or its problem) comes back in the order asked.
             var answers = [String](repeating: "", count: jobs.count)
             await withTaskGroup(of: (Int, String).self) { group in
@@ -902,15 +902,14 @@ final class AgentRuntime {
             let created = Agent(name: name, role: role, systemPrompt: instructions,
                                 colorHex: Theme.agentPalette.first { !used.contains($0) } ?? Theme.agentPalette.randomElement()!,
                                 modelID: model, sortIndex: (others.map(\.sortIndex).max() ?? 0) + 1)
-            created.face = GhostFace.allCases.randomElement() ?? .classic
+            created.face = OrbFace.allCases.randomElement() ?? .classic
             created.projectPath = project
             created.skillIDs = skills.map(\.id)
             created.canCreateAgents = leads
-            if !project.isEmpty { created.accessory = .glasses }
             context.insert(created)
             if !folderName.isEmpty { created.folder = Self.folder(named: folderName, context: context).folder }
             try? context.save()
-            row.icon = "ghost:\(created.colorHex)"
+            row.icon = "orb:\(created.colorHex)"
             let skillNote = unknownSkills.isEmpty ? "" : " Diese Skills gibt es nicht: \(unknownSkills.joined(separator: ", "))."
             return String(localized: "Agent „\(name)“ ist angelegt (\(Orchestrator.describe(created))). Du kannst ihm jetzt mit ask_agent Aufträge geben.") + skillNote
 
@@ -1169,7 +1168,7 @@ final class AgentRuntime {
         }
     }
 
-    /// Shows the card in the owner's chat and waits; the acting agent (and the owner) show the waiting ghost.
+    /// Shows the card in the owner's chat and waits; the acting agent (and the owner) show the waiting orb.
     private func askApproval(_ request: ApprovalRequest, acting agent: Agent, owner: UUID) async -> Decision {
         set(.waiting, for: agent.id)
         if owner != agent.id { set(.waiting, for: owner) }

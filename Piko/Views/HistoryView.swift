@@ -92,7 +92,7 @@ struct HistoryView: View {
 
             if hits.isEmpty {
                 VStack(spacing: 10) {
-                    GhostView(color: Theme.text, mood: .thinking, size: 44)
+                    OrbView(color: Theme.text, mood: .thinking, size: 44)
                     Text(search.isEmpty ? "Noch keine Chats" : "Nichts gefunden für „\(search)“")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.muted)
@@ -139,7 +139,7 @@ struct HistoryView: View {
         } label: {
             HStack(spacing: 12) {
                 if let agent = chat.agent {
-                    GhostView(agent: agent, mood: .idle, size: 30, animated: false)
+                    OrbView(agent: agent, mood: .idle, size: 30, animated: false)
                         .frame(width: 34, height: 34)
                 }
                 VStack(alignment: .leading, spacing: 4) {

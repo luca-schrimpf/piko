@@ -16,9 +16,8 @@ struct AgentEditorView: View {
     @State private var role = ""
     @State private var systemPrompt = ""
     @State private var colorHex = Theme.agentPalette[1]
-    @State private var face: GhostFace = .classic
-    @State private var accessory: GhostAccessory = .none
-    @State private var previewMood: GhostMood = .idle
+    @State private var face: OrbFace = .classic
+    @State private var previewMood: OrbMood = .idle
     @State private var allowWrites = false
     @State private var webSearch = false
     @State private var speakReplies = false
@@ -58,10 +57,10 @@ struct AgentEditorView: View {
             HStack(spacing: 20) {
                 Button {
                     // Click the orb to try its moods.
-                    let all = GhostMood.allCases
+                    let all = OrbMood.allCases
                     previewMood = all[(all.firstIndex(of: previewMood)! + 1) % all.count]
                 } label: {
-                    GhostView(color: Color(hex: colorHex), mood: previewMood, size: 84, face: face, gaze: true)
+                    OrbView(color: Color(hex: colorHex), mood: previewMood, size: 84, face: face, gaze: true)
                         .frame(width: 100, height: 100)
                         .contentShape(Rectangle())
                 }
@@ -102,7 +101,7 @@ struct AgentEditorView: View {
                     .padding(.vertical, 4)
 
                     LabeledContent("Gesicht") {
-                        SegmentedPicker(selection: $face, options: GhostFace.allCases.map { ($0, $0.label) })
+                        SegmentedPicker(selection: $face, options: OrbFace.allCases.map { ($0, $0.label) })
                     }
                 }
 
@@ -448,7 +447,6 @@ struct AgentEditorView: View {
         } else if modelID != ModelCatalog.autoID, ModelCatalog.provider(for: modelID) != .claudeCode {
             modelID = "abo:claude-opus-5-5"
         }
-        if accessory == .none { accessory = .glasses }
     }
 
     private func load() {
@@ -460,7 +458,6 @@ struct AgentEditorView: View {
             systemPrompt = agent.systemPrompt
             colorHex = agent.colorHex
             face = agent.face
-            accessory = agent.accessory
             allowWrites = agent.allowWrites
             webSearch = agent.webSearch
             speakReplies = agent.speakReplies
@@ -490,7 +487,6 @@ struct AgentEditorView: View {
                 role = "Erstellt Videos und Bilder mit Higgsfield"
                 systemPrompt = "Du erstellst für den Nutzer Videos und Bilder mit Higgsfield – aus Text, aus seinen Referenzvideos und Fotos, z. B. Personen in einem Video durch Gesichter von Fotos ersetzen. Frag kurz nach, was fehlt (Länge, Format 9:16 oder 16:9, Stil), schlag passende Modelle mit Preis vor und generiere erst nach seinem Ja. Zeig fertige Videos immer im Chat."
                 connections = [.higgsfield]
-                accessory = .headphones
                 modelID = "abo:claude-sonnet-5-5"
                 if ModelCatalog.model(for: modelID) == nil { useSubscriptionModel() }
             } else if case .newVoice = target {
@@ -499,13 +495,12 @@ struct AgentEditorView: View {
                 systemPrompt = "Du schreibst für den Nutzer Texte zum Einsprechen – Werbespots, Intros, Erklärvideos, Podcasts, Hörbücher – und sprichst sie ein (make_voiceover mit engine local: Piko-Stimmen, laufen gratis auf seinem Mac, 31 Sprachen). Schreib so, wie gesprochen wird: Zahlen und Abkürzungen ausgeschrieben, kurze Sätze, keine Markdown-Zeichen. Über dem Chat hat der Nutzer das Voice-Studio, wo er Modell und Stimme wählt und selbst einspricht; nimmst du selbst auf, nimm seine dort gewählte Stimme, wenn er nichts anderes sagt. Zeig Aufnahmen immer im Chat."
                 voiceStudio = true
                 allowVoiceovers = true
-                accessory = .headphones
                 modelID = "abo:claude-sonnet-5-5"
                 if ModelCatalog.model(for: modelID) == nil { useSubscriptionModel() }
             }
             let used = Set(agents.map(\.colorHex))
             colorHex = Theme.agentPalette.first { !used.contains($0) } ?? Theme.agentPalette.randomElement()!
-            face = GhostFace.allCases.randomElement()!
+            face = OrbFace.allCases.randomElement()!
         }
     }
 
@@ -533,7 +528,6 @@ struct AgentEditorView: View {
             agent.systemPrompt = systemPrompt
             agent.colorHex = colorHex
             agent.face = face
-            agent.accessory = accessory
             agent.allowWrites = allowWrites
             agent.webSearch = webSearch
             agent.speakReplies = speakReplies
@@ -570,7 +564,6 @@ struct AgentEditorView: View {
             )
             context.insert(agent)
             agent.face = face
-            agent.accessory = accessory
             agent.allowWrites = allowWrites
             agent.webSearch = webSearch
             agent.speakReplies = speakReplies
