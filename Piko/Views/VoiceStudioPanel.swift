@@ -72,7 +72,7 @@ final class VoiceStudioSession {
     }
 
     /// Whether the picked model can speak with emotion.
-    var canBeExpressive: Bool { model.kind == .pocket }
+    var canBeExpressive: Bool { model.kind != .supertonic }
 
     func setSpeed(_ value: Double) {
         speed = value
@@ -89,6 +89,8 @@ final class VoiceStudioSession {
         case .supertonic: 1 + Double(text.count) / 15 * 0.27 / speed
         // Pocket TTS writes about five times faster than it speaks, after listening to the voice once.
         case .pocket: 3 + Double(text.count) / 15 * 0.2
+        // Qwen3-TTS on an M4: about as fast as it speaks, plus loading 3 GB.
+        case .qwen: 5 + Double(text.count) / 15 * 1.0
         }
     }
 
@@ -244,7 +246,7 @@ struct VoiceStudioBar<Trailing: View>: View {
         .disabled(!session.canBeExpressive)
         .help(session.canBeExpressive
               ? String(localized: "Mit Emotionen sprechen: lebendiger und abwechslungsreicher, passend zum Text")
-              : String(localized: "\(session.model.name) kann nicht mit Emotionen sprechen – nimm eine Pocket-TTS-Stimme"))
+              : String(localized: "\(session.model.name) kann nicht mit Emotionen sprechen – nimm Qwen3-TTS oder Pocket TTS"))
         .accessibilityLabel("Mit Emotionen sprechen")
         .accessibilityAddTraits(on ? .isSelected : [])
     }

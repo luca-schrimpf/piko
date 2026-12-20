@@ -17,7 +17,7 @@ enum LocalVoices {
     }
 
     /// Which engine runs a model.
-    enum Kind { case supertonic, pocket }
+    enum Kind { case supertonic, pocket, qwen }
 
     struct Model: Identifiable {
         let id: String
@@ -160,7 +160,48 @@ enum LocalVoices {
         ("mimi_encoder.onnx", 39_768_446, "853e2ca623b8782d94c3745ec6133bfdff7ce33d9b11128bd29ea03f28d76e3d"),
     ])
 
-    static let models = [pocketGerman, pocketEnglish, supertonic]
+    // MARK: Qwen3-TTS
+
+    static let qwen: Model = {
+        let speakers: [(id: String, name: String, female: Bool, native: String)] = [
+            ("ryan", "Ryan", false, String(localized: "Englisch")),
+            ("aiden", "Aiden", false, String(localized: "Englisch")),
+            ("serena", "Serena", true, String(localized: "Chinesisch")),
+            ("vivian", "Vivian", true, String(localized: "Chinesisch")),
+            ("uncle_fu", "Uncle Fu", false, String(localized: "Chinesisch")),
+            ("ono_anna", "Ono Anna", true, String(localized: "Japanisch")),
+            ("sohee", "Sohee", true, String(localized: "Koreanisch")),
+        ]
+        return Model(
+            id: "qwen3-tts-1.7b", name: "Qwen3-TTS 1.7B",
+            blurb: String(localized: "Höchste Qualität, spielt Emotionen nach Anweisung · 10 Sprachen · 7 Stimmen · braucht 16 GB Arbeitsspeicher"),
+            license: String(localized: "Modell von Alibaba Qwen, Apache 2.0 – frei auch für Videos"),
+            kind: .qwen, languages: ["de", "en", "fr", "es", "it", "pt", "ru", "ja", "ko", "zh"], adjustableSpeed: false,
+            repo: "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit", revision: "41d3337e8b7f2843a75841595fc14e4b9a7a4b96",
+            files: [
+                File(path: "config.json", size: 6_058),
+                File(path: "generation_config.json", size: 245),
+                File(path: "merges.txt", size: 1_671_839),
+                File(path: "model.safetensors", size: 2_393_308_931,
+                     sha256: "b696f4bf45f54497b6de758981e76f1410bd68af05a657477dee466b0202df1a"),
+                File(path: "model.safetensors.index.json", size: 71_786),
+                File(path: "preprocessor_config.json", size: 127),
+                File(path: "tokenizer_config.json", size: 7_344),
+                File(path: "vocab.json", size: 2_776_833),
+                File(path: "speech_tokenizer/config.json", size: 2_336),
+                File(path: "speech_tokenizer/configuration.json", size: 76),
+                File(path: "speech_tokenizer/preprocessor_config.json", size: 234),
+                File(path: "speech_tokenizer/model.safetensors", size: 682_293_092,
+                     sha256: "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258"),
+            ],
+            voices: speakers.map {
+                Voice(model: "qwen3-tts-1.7b", voiceID: $0.id, name: $0.name,
+                      detail: ($0.female ? String(localized: "Frauenstimme") : String(localized: "Männerstimme"))
+                        + " · " + String(localized: "Muttersprache \($0.native)"))
+            })
+    }()
+
+    static let models = [pocketGerman, pocketEnglish, qwen, supertonic]
 
     static func model(_ id: String) -> Model? { models.first { $0.id == id } }
 
@@ -228,12 +269,19 @@ final class LocalSpeech: @unchecked Sendable {
 
     /// Samples (mono floats) and their sample rate. `speed` 1 = normal (Supertonic only). `expressive`: livelier,
     /// more varied delivery where the model can do that (Pocket TTS).
+    /// `instruction`: how to speak, for models that take directions (Qwen3-TTS); `expressive` without one uses a
+    /// general "with emotion" direction.
     func samples(_ text: String, voice stored: String, language: String, speed: Double = 1,
-                 expressive: Bool = false) async throws -> ([Float], Int) {
+                 expressive: Bool = false, instruction: String? = nil) async throws -> ([Float], Int) {
         let (modelID, voiceID) = LocalVoices.split(stored)
         guard let model = LocalVoices.model(modelID) else { throw Failure(message: "Unbekanntes Sprachmodell.") }
         guard LocalVoices.isInstalled(model) else {
             throw Failure(message: String(localized: "\(model.name) ist noch nicht geladen – im Voice-Studio oder in den Einstellungen herunterladen."))
+        }
+        if model.kind == .qwen {
+            let direction = instruction.flatMap { $0.isEmpty ? nil : $0 } ?? (expressive ? QwenSpeech.emotionalInstruction : nil)
+            return try await QwenSpeech.shared.samples(text, model: model, speaker: voiceID, language: model.language(language),
+                                                       instruction: direction)
         }
         let flag = Flag()
         return try await withTaskCancellationHandler {
@@ -247,6 +295,8 @@ final class LocalSpeech: @unchecked Sendable {
                             let samples = try engine.speak(text, language: language, style: style, speed: Float(1.05 * speed),
                                                            cancelled: { flag.isSet })
                             continuation.resume(returning: (samples, engine.sampleRate))
+                        case .qwen:
+                            throw Failure(message: "Qwen3-TTS läuft nicht über diese Warteschlange.")
                         case .pocket:
                             let engine = try self.pocket(for: model)
                             let voice = try self.pocketVoice(model, voiceID, engine: engine)
@@ -265,15 +315,18 @@ final class LocalSpeech: @unchecked Sendable {
     }
 
     /// WAV bytes, e.g. to play right away.
-    func wav(_ text: String, voice: String, language: String, speed: Double = 1, expressive: Bool = false) async throws -> Data {
-        let (samples, rate) = try await samples(text, voice: voice, language: language, speed: speed, expressive: expressive)
+    func wav(_ text: String, voice: String, language: String, speed: Double = 1, expressive: Bool = false,
+             instruction: String? = nil) async throws -> Data {
+        let (samples, rate) = try await samples(text, voice: voice, language: language, speed: speed, expressive: expressive,
+                                                instruction: instruction)
         return Self.wav(samples, sampleRate: rate)
     }
 
     /// Records into an AAC file (.m4a), small enough to keep and share.
     func record(_ text: String, voice: String, language: String, speed: Double = 1, expressive: Bool = false,
-                to file: URL) async throws -> Double {
-        let (samples, rate) = try await samples(text, voice: voice, language: language, speed: speed, expressive: expressive)
+                instruction: String? = nil, to file: URL) async throws -> Double {
+        let (samples, rate) = try await samples(text, voice: voice, language: language, speed: speed, expressive: expressive,
+                                                instruction: instruction)
         try Self.writeM4A(samples, sampleRate: rate, to: file)
         return Double(samples.count) / Double(rate)
     }
@@ -285,6 +338,7 @@ final class LocalSpeech: @unchecked Sendable {
             self.pockets[modelID] = nil
             self.pocketVoices.removeAll { $0.key.hasPrefix(modelID + "/") }
         }
+        Task { await QwenSpeech.shared.unload(modelID) }
     }
 
     private func pocket(for model: LocalVoices.Model) throws -> PocketTTS {

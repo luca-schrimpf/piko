@@ -33,11 +33,11 @@ enum VoiceoverTools {
                                            "additionalProperties": false]],
                     "folder": ["type": "string", "description": "Zielordner, relativ zu deinem Ordner (bei Coding-Agenten zum Projekt), z. B. „Doku/Sprecher“"],
                     "engine": ["type": "string", "enum": ["", "openai", "elevenlabs", "local"],
-                               "description": "Anbieter; leer = deine eingestellte Stimme, sonst OpenAI (günstig), sonst ElevenLabs; local = Piko-Stimmen auf dem Mac (gratis: Pocket TTS Deutsch/English mit 19 sehr natürlichen Stimmen, Supertonic-3 mit 31 Sprachen)"],
-                    "voice": ["type": "string", "description": "OpenAI: Stimmenname (cedar, marin, onyx, ash, ballad …); ElevenLabs: Name oder ID einer Stimme aus dem Konto; Piko: Pocket TTS „Alba“, „Anna“, „Marius“, „Javert“, „George“ …, Supertonic „Weiblich 1“ bis „Männlich 5“; leer = Standard"],
+                               "description": "Anbieter; leer = deine eingestellte Stimme, sonst OpenAI (günstig), sonst ElevenLabs; local = Piko-Stimmen auf dem Mac (gratis: Qwen3-TTS mit Emotionen nach Anweisung, Pocket TTS Deutsch/English mit 19 sehr natürlichen Stimmen, Supertonic-3 mit 31 Sprachen)"],
+                    "voice": ["type": "string", "description": "OpenAI: Stimmenname (cedar, marin, onyx, ash, ballad …); ElevenLabs: Name oder ID einer Stimme aus dem Konto; Piko: Qwen3-TTS „Ryan“, „Aiden“, „Serena“ …, Pocket TTS „Alba“, „Anna“, „Marius“, „Javert“, „George“ …, Supertonic „Weiblich 1“ bis „Männlich 5“; leer = Standard"],
                     "language": ["type": "string", "description": "Nur Piko-Stimmen: Sprache als Code (de, en, fr …); leer = erkennt Piko am Text"],
-                    "style": ["type": "string", "description": "Nur OpenAI: wie gesprochen wird, z. B. „Ruhiger, tiefer Doku-Erzähler, langsam, mit Pausen an Spannungsstellen“; leer = natürlich erzählend"],
-                    "emotional": ["type": "boolean", "description": "Mit Emotionen sprechen: OpenAI spielt die Gefühle des Textes, ElevenLabs nimmt Eleven v4 (dann darfst du englische Audio-Tags wie [excited], [whispers], [laughs], [sighs] in den Text setzen, sparsam), Pocket TTS spricht lebendiger; Supertonic kann das nicht. Weglassen = Einstellung des Nutzers"],
+                    "style": ["type": "string", "description": "OpenAI und Qwen3-TTS (Piko): wie gesprochen wird, auch Emotionen, z. B. „Ruhiger, tiefer Doku-Erzähler, langsam, mit Pausen an Spannungsstellen“; leer = natürlich erzählend"],
+                    "emotional": ["type": "boolean", "description": "Mit Emotionen sprechen: OpenAI spielt die Gefühle des Textes, ElevenLabs nimmt Eleven v4 (dann darfst du englische Audio-Tags wie [excited], [whispers], [laughs], [sighs] in den Text setzen, sparsam), Qwen3-TTS spielt die Gefühle (genauer über style), Pocket TTS spricht lebendiger; Supertonic kann das nicht. Weglassen = Einstellung des Nutzers"],
                  ],
                  needsApproval: false),
     ]
@@ -263,7 +263,8 @@ enum VoiceoverTools {
                 // Piko's own voices: one AAC file per segment, straight from the samples.
                 let file = plan.folder.appendingPathComponent(String(format: "%02d ", index + 1) + AgentRuntime.fileSafe(segment.name) + ".m4a")
                 let seconds = try await LocalSpeech.shared.record(segment.text, voice: plan.voice.voice, language: plan.language,
-                                                                  speed: plan.speed, expressive: plan.expressive, to: file)
+                                                                  speed: plan.speed, expressive: plan.expressive,
+                                                                  instruction: plan.style, to: file)
                 files.append(file)
                 used += segment.text.count
                 total += seconds
