@@ -17,7 +17,7 @@ enum LocalVoices {
     }
 
     /// Which engine runs a model.
-    enum Kind { case supertonic, pocket, qwen }
+    enum Kind { case supertonic, pocket, qwen, qwenDesign }
 
     struct Model: Identifiable {
         let id: String
@@ -201,7 +201,35 @@ enum LocalVoices {
             })
     }()
 
-    static let models = [pocketGerman, pocketEnglish, qwen, supertonic]
+    static let qwenDesign = Model(
+        id: "qwen3-tts-design", name: "Qwen3-TTS Stimmdesign",
+        blurb: String(localized: "Stimme nach deiner Beschreibung, z. B. deutsche Muttersprache ohne Akzent · mit Vorlagen · braucht 16 GB Arbeitsspeicher"),
+        license: String(localized: "Modell von Alibaba Qwen, Apache 2.0 – frei auch für Videos"),
+        kind: .qwenDesign, languages: ["de", "en", "fr", "es", "it", "pt", "ru", "ja", "ko", "zh"], adjustableSpeed: false,
+        repo: "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit", revision: "f90d617701d9f7f4ca499291e0b57f2b3c2fd2ee",
+        files: [
+            File(path: "config.json", size: 5_437),
+            File(path: "generation_config.json", size: 245),
+            File(path: "merges.txt", size: 1_671_839),
+            File(path: "model.safetensors", size: 2_393_308_931,
+                 sha256: "1a84179d87c972353ccdd9b48f3c4422509b3d1b11030d32358312fb0f3800d7"),
+            File(path: "model.safetensors.index.json", size: 71_786),
+            File(path: "preprocessor_config.json", size: 127),
+            File(path: "tokenizer_config.json", size: 7_344),
+            File(path: "vocab.json", size: 2_776_833),
+            File(path: "speech_tokenizer/config.json", size: 2_336),
+            File(path: "speech_tokenizer/configuration.json", size: 76),
+            File(path: "speech_tokenizer/preprocessor_config.json", size: 234),
+            File(path: "speech_tokenizer/model.safetensors", size: 682_293_092,
+                 sha256: "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258"),
+        ],
+        voices: [Voice(model: "qwen3-tts-design", voiceID: "design", name: String(localized: "Beschriebene Stimme"),
+                       detail: String(localized: "klingt, wie du sie beschreibst"))])
+
+    static let models = [pocketGerman, qwenDesign, qwen, pocketEnglish, supertonic]
+
+    /// Whether a model takes a description ("Stimme beschreiben"): the voice itself or how it speaks.
+    static func describesVoice(_ model: Model) -> Bool { model.kind == .qwen || model.kind == .qwenDesign }
 
     static func model(_ id: String) -> Model? { models.first { $0.id == id } }
 
@@ -278,10 +306,11 @@ final class LocalSpeech: @unchecked Sendable {
         guard LocalVoices.isInstalled(model) else {
             throw Failure(message: String(localized: "\(model.name) ist noch nicht geladen – im Voice-Studio oder in den Einstellungen herunterladen."))
         }
-        if model.kind == .qwen {
-            let direction = instruction.flatMap { $0.isEmpty ? nil : $0 } ?? (expressive ? QwenSpeech.emotionalInstruction : nil)
+        if LocalVoices.describesVoice(model) {
+            let given = instruction.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            let direction = given ?? (expressive && model.kind == .qwen ? QwenSpeech.emotionalInstruction : nil)
             return try await QwenSpeech.shared.samples(text, model: model, speaker: voiceID, language: model.language(language),
-                                                       instruction: direction)
+                                                       description: direction)
         }
         let flag = Flag()
         return try await withTaskCancellationHandler {
@@ -295,7 +324,7 @@ final class LocalSpeech: @unchecked Sendable {
                             let samples = try engine.speak(text, language: language, style: style, speed: Float(1.05 * speed),
                                                            cancelled: { flag.isSet })
                             continuation.resume(returning: (samples, engine.sampleRate))
-                        case .qwen:
+                        case .qwen, .qwenDesign:
                             throw Failure(message: "Qwen3-TTS läuft nicht über diese Warteschlange.")
                         case .pocket:
                             let engine = try self.pocket(for: model)
@@ -465,7 +494,15 @@ final class LocalVoiceStore {
                     try Task.checkCancellation()
                     let target = partial.appendingPathComponent(file.path)
                     try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    let size = (try? fm.attributesOfItem(atPath: target.path)[.size]) as? Int64
+                    var size = (try? fm.attributesOfItem(atPath: target.path)[.size]) as? Int64
+                    // The same file in another model's folder (both Qwen models share their audio decoder): copy it,
+                    // which on APFS is a clone and takes no extra space.
+                    if size != file.size, let twin = Self.twin(of: file, besides: model) {
+                        try? fm.removeItem(at: target)
+                        if (try? fm.copyItem(at: twin, to: target)) != nil {
+                            size = (try? fm.attributesOfItem(atPath: target.path)[.size]) as? Int64
+                        }
+                    }
                     if size != file.size {
                         let before = done
                         try await FileDownload.fetch(model.url(of: file), to: target) { [weak self] bytes in
@@ -488,6 +525,18 @@ final class LocalVoiceStore {
                 problem = String(localized: "Download von \(model.name) nicht geklappt: \(error.localizedDescription)")
             }
         }
+    }
+
+    /// A downloaded file elsewhere in the library with the same checksum and size.
+    private static func twin(of file: LocalVoices.File, besides model: LocalVoices.Model) -> URL? {
+        guard let sha = file.sha256 else { return nil }
+        for other in LocalVoices.models where other.id != model.id {
+            for candidate in other.files where candidate.sha256 == sha && candidate.size == file.size {
+                let url = other.folder.appendingPathComponent(candidate.path)
+                if ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? Int64) == file.size { return url }
+            }
+        }
+        return nil
     }
 
     func cancelDownload(_ model: LocalVoices.Model) {
@@ -519,7 +568,8 @@ final class LocalVoiceStore {
 
     /// Plays a short sample of the voice: the start of `text` when there is one (so you hear it on your own words),
     /// otherwise a stock sentence in the language. Tapping the same voice again stops it.
-    func togglePreview(_ voice: LocalVoices.Voice, language: String = "de", text: String? = nil) {
+    /// `description`: "Stimme beschreiben" for Qwen voices, so the sample sounds like the recording will.
+    func togglePreview(_ voice: LocalVoices.Voice, language: String = "de", text: String? = nil, description: String? = nil) {
         if previewing == voice.id {
             stopPreview()
             return
@@ -533,12 +583,12 @@ final class LocalVoiceStore {
             do {
                 let player: AVAudioPlayer
                 if let excerpt {
-                    let key = "\(voice.id)|\(language)|\(excerpt)"
+                    let key = "\(voice.id)|\(language)|\(description ?? "")|\(excerpt)"
                     let data: Data
                     if let cached = excerptCache[key] {
                         data = cached
                     } else {
-                        data = try await LocalSpeech.shared.wav(excerpt, voice: voice.id, language: language)
+                        data = try await LocalSpeech.shared.wav(excerpt, voice: voice.id, language: language, instruction: description)
                         if excerptCache.count > 24 { excerptCache.removeAll() }
                         excerptCache[key] = data
                     }
@@ -546,9 +596,16 @@ final class LocalVoiceStore {
                 } else {
                     let folder = Self.previewFolder
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                    let file = folder.appendingPathComponent("\(voice.model)_\(voice.voiceID)_\(language).wav")
+                    // A short, stable tag of the description, so each described voice keeps its own sample.
+                    let variant = description.flatMap { text -> String? in
+                        guard !text.isEmpty else { return nil }
+                        let hash = text.utf8.reduce(UInt64(5381)) { ($0 &* 33) &+ UInt64($1) }
+                        return "_" + String(hash & 0xFFFFFFFF, radix: 16)
+                    } ?? ""
+                    let file = folder.appendingPathComponent("\(voice.model)_\(voice.voiceID)_\(language)\(variant).wav")
                     if !FileManager.default.fileExists(atPath: file.path) {
-                        let data = try await LocalSpeech.shared.wav(Self.sample(for: language), voice: voice.id, language: language)
+                        let data = try await LocalSpeech.shared.wav(Self.sample(for: language), voice: voice.id, language: language,
+                                                                    instruction: description)
                         try data.write(to: file, options: .atomic)
                     }
                     player = try AVAudioPlayer(contentsOf: file)
@@ -635,13 +692,13 @@ final class LocalVoiceStore {
         UserDefaults.standard.set(value, forKey: "voiceStudioSpeed." + agent.uuidString)
     }
 
-    /// "Mit Emotionen sprechen" in the studio, per agent; also used when the agent records itself.
-    static func expressive(for agent: UUID) -> Bool {
-        UserDefaults.standard.bool(forKey: "voiceStudioEmotion." + agent.uuidString)
+    /// "Stimme beschreiben" in the studio, per agent; also used when the agent records itself with a Qwen voice.
+    static func voiceDescription(for agent: UUID) -> String {
+        UserDefaults.standard.string(forKey: "voiceStudioDescription." + agent.uuidString) ?? ""
     }
 
-    static func setExpressive(_ value: Bool, for agent: UUID) {
-        UserDefaults.standard.set(value, forKey: "voiceStudioEmotion." + agent.uuidString)
+    static func setVoiceDescription(_ value: String, for agent: UUID) {
+        UserDefaults.standard.set(value, forKey: "voiceStudioDescription." + agent.uuidString)
     }
 
     static func language(for agent: UUID) -> String {

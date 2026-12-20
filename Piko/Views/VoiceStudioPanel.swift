@@ -16,8 +16,8 @@ final class VoiceStudioSession {
     private var voiceIDs: [String: String] = [:]
     private(set) var language = "de"
     private(set) var speed = 1.0
-    /// "Mit Emotionen sprechen": livelier delivery where the model can (Pocket TTS); Supertonic can't.
-    private(set) var expressive = false
+    /// "Stimme beschreiben" (Qwen3-TTS): the voice itself for Stimmdesign, how the speaker speaks for the others.
+    private(set) var voiceDescription = ""
     private(set) var startedAt: Date?
     private(set) var expected: Double = 5
     var problem: String?
@@ -39,7 +39,7 @@ final class VoiceStudioSession {
         agentID = agent.id
         speed = LocalVoiceStore.speed(for: agent.id)
         language = LocalVoiceStore.language(for: agent.id)
-        expressive = LocalVoiceStore.expressive(for: agent.id)
+        voiceDescription = LocalVoiceStore.voiceDescription(for: agent.id)
         library.refresh()
         if let stored = LocalVoiceStore.choice(for: agent.id) {
             let (model, voice) = LocalVoices.split(stored)
@@ -66,13 +66,20 @@ final class VoiceStudioSession {
         if let agentID { LocalVoiceStore.setLanguage(code, for: agentID) }
     }
 
-    func setExpressive(_ value: Bool) {
-        expressive = value
-        if let agentID { LocalVoiceStore.setExpressive(value, for: agentID) }
+    func setVoiceDescription(_ value: String) {
+        voiceDescription = value
+        if let agentID { LocalVoiceStore.setVoiceDescription(value, for: agentID) }
     }
 
-    /// Whether the picked model can speak with emotion.
-    var canBeExpressive: Bool { model.kind != .supertonic }
+    /// Whether the picked model takes a description.
+    var describesVoice: Bool { LocalVoices.describesVoice(model) }
+
+    /// The description to use for the picked model, or nil where it doesn't apply.
+    var activeDescription: String? {
+        guard describesVoice else { return nil }
+        let text = voiceDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
 
     func setSpeed(_ value: Double) {
         speed = value
@@ -110,7 +117,7 @@ final class VoiceStudioSession {
         guard canRecord(text) else { return }
         library.stopPreview()
         problem = nil
-        let voice = voice, model = model, language = language, speed = speed, expressive = expressive && canBeExpressive
+        let voice = voice, model = model, language = language, speed = speed, description = activeDescription
         expected = estimate(for: text)
         startedAt = .now
         job = Task {
@@ -125,7 +132,7 @@ final class VoiceStudioSession {
                                                          timeZone: .current, calendar: .current))
                 let file = folder.appendingPathComponent("\(stamp) \(AgentRuntime.fileSafe(voice.name)).m4a")
                 _ = try await LocalSpeech.shared.record(text, voice: voice.id, language: language, speed: speed,
-                                                        expressive: expressive, to: file)
+                                                        instruction: description, to: file)
                 guard !Task.isCancelled else {
                     try? FileManager.default.removeItem(at: file)
                     return
@@ -147,7 +154,7 @@ final class VoiceStudioSession {
 
     /// ▶︎: the voice on the start of the user's text, or a stock sentence while the field is empty.
     func preview(_ voice: LocalVoices.Voice? = nil, text: String) {
-        library.togglePreview(voice ?? self.voice, language: language, text: text)
+        library.togglePreview(voice ?? self.voice, language: language, text: text, description: activeDescription)
     }
 }
 
@@ -160,6 +167,7 @@ struct VoiceStudioBar<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
 
     @State private var choosingVoice = false
+    @State private var describing = false
     private var library: LocalVoiceStore { LocalVoiceStore.shared }
 
     var body: some View {
@@ -175,7 +183,7 @@ struct VoiceStudioBar<Trailing: View>: View {
                       : String(localized: "Die ersten Worte deines Textes mit \(session.voice.name) anhören"))
                 if session.model.languages.count > 1 { languageMenu }
                 if session.model.adjustableSpeed { speedMenu }
-                emotionToggle
+                if session.describesVoice { descriptionChip }
             }
             Spacer(minLength: 8)
             trailing
@@ -228,27 +236,26 @@ struct VoiceStudioBar<Trailing: View>: View {
         .help("Sprache des Textes – jede Stimme spricht alle 31 Sprachen")
     }
 
-    /// ☐ Emotionen: a checkbox chip; greyed out with a hint where the model can't do it.
-    private var emotionToggle: some View {
-        let on = session.expressive && session.canBeExpressive
-        return Button { session.setExpressive(!session.expressive) } label: {
+    /// "Stimme beschreiben": opens a field with templates and room for your own words.
+    private var descriptionChip: some View {
+        let described = session.activeDescription != nil
+        return Button { describing = true } label: {
             HStack(spacing: 6) {
-                Image(systemName: on ? "checkmark.square.fill" : "square")
+                Image(systemName: "text.bubble")
                     .font(.system(size: 12))
-                    .foregroundStyle(on ? Theme.accent : Theme.muted)
-                Text("Emotionen")
+                    .foregroundStyle(described ? Theme.accent : Theme.muted)
+                Text("Stimme beschreiben")
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(session.canBeExpressive ? Theme.textStrong : Theme.muted)
+                    .foregroundStyle(Theme.textStrong)
+                Chevron()
             }
             .chip()
         }
         .buttonStyle(.plain)
-        .disabled(!session.canBeExpressive)
-        .help(session.canBeExpressive
-              ? String(localized: "Mit Emotionen sprechen: lebendiger und abwechslungsreicher, passend zum Text")
-              : String(localized: "\(session.model.name) kann nicht mit Emotionen sprechen – nimm Qwen3-TTS oder Pocket TTS"))
-        .accessibilityLabel("Mit Emotionen sprechen")
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .help(session.activeDescription ?? String(localized: "Beschreib, wie die Stimme klingen soll – mit Vorlagen"))
+        .popover(isPresented: $describing, arrowEdge: .bottom) {
+            VoiceDescriptionEditor(session: session)
+        }
     }
 
     private var speedMenu: some View {
@@ -277,6 +284,71 @@ struct VoiceStudioBar<Trailing: View>: View {
 
     static func speedLabel(_ value: Double) -> String {
         value == 1 ? String(localized: "Normal") : value.formatted(.number.precision(.fractionLength(0...2))) + "×"
+    }
+}
+
+/// The "Stimme beschreiben" popover: your own text, or a template to start from.
+private struct VoiceDescriptionEditor: View {
+    @Bindable var session: VoiceStudioSession
+    @State private var text = ""
+
+    var body: some View {
+        let design = session.model.kind == .qwenDesign
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Stimme beschreiben")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.textStrong)
+            Text(design
+                 ? "So soll die Stimme klingen: Alter, Muttersprache, Stimmung, Tempo und eine Besonderheit. Leer = natürliche deutsche Sprecherin."
+                 : "So soll \(session.voice.name) sprechen, z. B. Stimmung und Tempo. Für Deutsch ohne Akzent nimm das Modell „Qwen3-TTS Stimmdesign“.")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            TextEditor(text: $text)
+                .font(.system(size: 13))
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .frame(height: 80)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline))
+                .onChange(of: text) { _, new in session.setVoiceDescription(new) }
+            Text("Vorlagen")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.muted)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                ForEach(QwenSpeech.templates, id: \.name) { template in
+                    Button { text = template.text } label: {
+                        Text(template.name)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(text == template.text ? Theme.ink : Theme.textStrong)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 26)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(text == template.text ? Theme.accent : Theme.card))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.hairline))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(template.text)
+                }
+            }
+            HStack {
+                Button("Leeren") { text = "" }
+                    .controlSize(.small)
+                    .disabled(text.isEmpty)
+                Spacer()
+                VoicePreviewButton(voice: session.voice, language: session.language, size: 24) {
+                    session.preview(text: "")
+                }
+                Text("Probe hören")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+        .padding(12)
+        .frame(width: 360)
+        .background(Theme.panel)
+        .onAppear { text = session.voiceDescription }
     }
 }
 

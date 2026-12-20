@@ -34,9 +34,9 @@ enum VoiceoverTools {
                     "folder": ["type": "string", "description": "Zielordner, relativ zu deinem Ordner (bei Coding-Agenten zum Projekt), z. B. „Doku/Sprecher“"],
                     "engine": ["type": "string", "enum": ["", "openai", "elevenlabs", "local"],
                                "description": "Anbieter; leer = deine eingestellte Stimme, sonst OpenAI (günstig), sonst ElevenLabs; local = Piko-Stimmen auf dem Mac (gratis: Qwen3-TTS mit Emotionen nach Anweisung, Pocket TTS Deutsch/English mit 19 sehr natürlichen Stimmen, Supertonic-3 mit 31 Sprachen)"],
-                    "voice": ["type": "string", "description": "OpenAI: Stimmenname (cedar, marin, onyx, ash, ballad …); ElevenLabs: Name oder ID einer Stimme aus dem Konto; Piko: Qwen3-TTS „Ryan“, „Aiden“, „Serena“ …, Pocket TTS „Alba“, „Anna“, „Marius“, „Javert“, „George“ …, Supertonic „Weiblich 1“ bis „Männlich 5“; leer = Standard"],
+                    "voice": ["type": "string", "description": "OpenAI: Stimmenname (cedar, marin, onyx, ash, ballad …); ElevenLabs: Name oder ID einer Stimme aus dem Konto; Piko: „Beschriebene Stimme“ (Qwen3-TTS Stimmdesign, deutsch ohne Akzent), Qwen3-TTS „Ryan“, „Aiden“ …, Pocket TTS „Alba“, „Anna“, „Marius“, „Javert“, „George“ …, Supertonic „Weiblich 1“ bis „Männlich 5“; leer = Standard"],
                     "language": ["type": "string", "description": "Nur Piko-Stimmen: Sprache als Code (de, en, fr …); leer = erkennt Piko am Text"],
-                    "style": ["type": "string", "description": "OpenAI und Qwen3-TTS (Piko): wie gesprochen wird, auch Emotionen, z. B. „Ruhiger, tiefer Doku-Erzähler, langsam, mit Pausen an Spannungsstellen“; leer = natürlich erzählend"],
+                    "style": ["type": "string", "description": "OpenAI und Qwen3-TTS (Piko): wie gesprochen wird, auch Emotionen; bei „Qwen3-TTS Stimmdesign“ die Stimme selbst, z. B. „Deutsche Muttersprachlerin, Mitte 20, akzentfreies Hochdeutsch, begeistert“, z. B. „Ruhiger, tiefer Doku-Erzähler, langsam, mit Pausen an Spannungsstellen“; leer = natürlich erzählend"],
                     "emotional": ["type": "boolean", "description": "Mit Emotionen sprechen: OpenAI spielt die Gefühle des Textes, ElevenLabs nimmt Eleven v4 (dann darfst du englische Audio-Tags wie [excited], [whispers], [laughs], [sighs] in den Text setzen, sparsam), Qwen3-TTS spielt die Gefühle (genauer über style), Pocket TTS spricht lebendiger; Supertonic kann das nicht. Weglassen = Einstellung des Nutzers"],
                  ],
                  needsApproval: false),
@@ -174,12 +174,15 @@ enum VoiceoverTools {
             voice = VoiceRef(engine: .openai, voice: id)
             voiceName = id
         }
-        let style = (args["style"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var style = (args["style"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let languageText = (args["language"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let language = Supertonic.languages.contains(languageText) ? languageText
             : agent.voiceStudio ? LocalVoiceStore.language(for: agent.id)
             : LocalVoices.language(of: segments.map(\.text).joined(separator: " "))
-        let expressive = args["emotional"] as? Bool ?? (agent.voiceStudio && LocalVoiceStore.expressive(for: agent.id))
+        let expressive = args["emotional"] as? Bool ?? false
+        // Qwen voices in the studio: the studio's "Stimme beschreiben" unless the call brings its own.
+        let studioDescription = agent.voiceStudio ? LocalVoiceStore.voiceDescription(for: agent.id) : ""
+        if style.isEmpty, engine == .local { style = studioDescription }
         let defaultStyleNow = expressive ? TTSClient.emotionalDirections : defaultStyle
         return Plan(segments: segments, folder: folder, voice: voice, voiceName: voiceName,
                     style: style.isEmpty ? (engine == .openai ? defaultStyleNow : nil) : style, characters: characters,
