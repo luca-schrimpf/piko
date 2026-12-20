@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
-import { codexChatID } from '@shared/catalog'
+import { codexChatID, isCodexModel } from '@shared/catalog'
 import type { Effort } from '@shared/models'
 import { home, isWin, run, which } from '../../platform'
 import { APIError, Cancelled, emptyEnd, EventQueue, type StreamEvent, type Turn } from '../types'
@@ -84,11 +84,12 @@ export function stream(r: CodexRequest): AsyncIterable<StreamEvent> {
   const exe = codexPath()
   if (!exe) { q.finish(new APIError('Codex ist auf diesem Computer nicht installiert. Mehr dazu in Einstellungen → KI-Anbieter → Codex.')); return q }
   const c = r.coding
-  const subscriptionChat = r.model === codexChatID
+  const subscriptionChat = isCodexModel(r.model)
   const args = ['exec', '--json', '--skip-git-repo-check', '-C', c.project,
     '--sandbox', c.canWrite ? 'workspace-write' : 'read-only', '-c', 'approval_policy="never"']
   if (subscriptionChat) {
     args.push('--ignore-user-config', '-c', 'model_provider="openai"', '-c', 'force_login_method="chatgpt"')
+    if (r.model !== codexChatID) args.push('--model', r.model.slice('codex:'.length))
     if (!c.resume && !c.canWrite) args.push('--ephemeral')
   } else args.push('--model', r.model)
   if (c.canWrite) {

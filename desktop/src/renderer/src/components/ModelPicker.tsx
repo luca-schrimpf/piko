@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { allModels, autoID, codexChatID, defaultModelID, modelFor, modelName, providerFor, providerInfo, resolveModel,
+import { allModels, autoID, codexChatID, codexModels, isCodexModel, defaultModelID, modelFor, modelName, providerFor, providerInfo, resolveModel,
   typicalAnswerCost, type AIModel, type Provider } from '@shared/catalog'
 import { effortLabel, type Agent, type Effort } from '@shared/models'
 import { useSetting } from '@/lib/api'
@@ -17,7 +17,7 @@ const estimate = new Intl.NumberFormat('de-DE', { maximumSignificantDigits: 2 })
 function familiesFor(provider: Provider): AIModel[][] {
   const families = new Map<string, AIModel[]>()
   for (const model of allModels) {
-    if (model.provider !== provider) continue
+    if (model.provider !== provider || isCodexModel(model.id)) continue
     const family = families.get(model.family)
     if (family) family.push(model)
     else families.set(model.family, [model])
@@ -36,7 +36,7 @@ export function ModelPicker({ name, modelID, effort, onChange, onClose, saving =
   const initialProvider = providerFor(modelID)
   const [company, setCompany] = useState<'anthropic' | 'openai'>(initialProvider === 'openai' ? 'openai' : 'anthropic')
   const [subscription, setSubscription] = useState(initialProvider === 'claudeCode')
-  const [useCodex, setUseCodex] = useState(modelID === codexChatID)
+  const [useCodex, setUseCodex] = useState(isCodexModel(modelID))
   const showCodex = company === 'openai' && useCodex
   const provider = company === 'anthropic' && subscription ? 'claudeCode' : company
   const autoProvider = providerFor(resolveModel(autoID, preferred))
@@ -96,10 +96,11 @@ export function ModelPicker({ name, modelID, effort, onChange, onClose, saving =
         <span className="secondary">Chat über dein Codex-Login. Codex verwendet sein Standardmodell.</span>
       </span>
       {modelID === codexChatID && <Icon name="check" size={16} color="var(--accent)" />}
-    </button> : <div className="model-grid" aria-label={`Modelle von ${providerInfo[provider].displayName}`}>
-      {familiesFor(provider).map((family) => <ModelCard key={family[0].id} versions={family} current={modelID}
+    </button> : null}
+    <div className="model-grid" aria-label={`Modelle von ${providerInfo[provider].displayName}`}>
+      {(showCodex ? [...new Set(codexModels.map((m) => m.family))].map((family) => codexModels.filter((m) => m.family === family)) : familiesFor(provider)).map((family) => <ModelCard key={family[0].id} versions={family} current={modelID}
         disabled={saving} onPick={(value) => onChange({ modelID: value })} />)}
-    </div>}
+    </div>
 
     <section className="model-effort col" aria-labelledby="model-effort-title">
       <h3 className="display" id="model-effort-title">Gründlichkeit</h3>
@@ -136,7 +137,7 @@ function ModelCard({ versions, current, disabled, onPick }: {
         <Rating label="Tempo" icon="gauge" value={model.speed} />
         <Rating label="Günstig" icon="dollar-sign" value={model.thrift} />
       </span>
-      {model.provider === 'claudeCode' ? <span className="muted model-price">Im Claude-Abo enthalten<br />Zählt fürs 5-Stunden- und Wochenlimit</span>
+      {isCodexModel(model.id) ? <span className="muted model-price">Über ChatGPT-Abo · Verfügbarkeit abhängig vom Zugang</span> : model.provider === 'claudeCode' ? <span className="muted model-price">Im Claude-Abo enthalten<br />Zählt fürs 5-Stunden- und Wochenlimit</span>
         : <span className="muted model-price">
           <span title="Eingabe / Ausgabe">{price.format(model.inputPerMTok)} $ / {price.format(model.outputPerMTok)} $ je 1 Mio. Tokens</span>
           <br />≈ {estimate.format(typicalAnswerCost(model))} $ pro typische Antwort

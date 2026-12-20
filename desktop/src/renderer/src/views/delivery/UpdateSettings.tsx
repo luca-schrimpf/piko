@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react'
 import { Button, Field, Select } from '@/components/ui'
-import { invoke, useEvent } from '@/lib/api'
+import { invoke } from '@/lib/api'
 import type { UpdateConfig, UpdateStatus } from '@shared/api/delivery'
+import { UpdateAction, useUpdateStatus } from './UpdateBanner'
 
 const stateText = (s: UpdateStatus): string => {
   switch (s.state) {
     case 'checking': return 'Suche nach Updates …'
     case 'downloading': return `Version ${s.newVersion ?? ''} wird geladen${s.percent !== undefined ? ` (${s.percent} %)` : ''} …`
-    case 'ready': return `Version ${s.newVersion ?? ''} ist bereit und wird beim Neustart installiert.`
+    case 'available': return s.action === 'release'
+      ? `Version ${s.newVersion} ist verfügbar. Lade das Mac-Paket über GitHub und installiere es per Finder.`
+      : `Version ${s.newVersion} ist verfügbar. Laufende Arbeiten enden beim Neustart.`
+    case 'installing': return 'Piko installiert das Update und startet neu …'
     case 'none': return 'Piko ist auf dem neuesten Stand.'
     case 'error': return s.message ?? 'Die Suche hat nicht geklappt.'
     case 'disabled': return s.message ?? 'Updates sind hier nicht aktiv.'
@@ -17,19 +21,17 @@ const stateText = (s: UpdateStatus): string => {
 
 /** Settings → Updates (embedded by the shell's SettingsView). */
 export function UpdateSettings(): React.JSX.Element {
-  const [status, setStatus] = useState<UpdateStatus | null>(null)
+  const status = useUpdateStatus()
   const [cfg, setCfg] = useState<UpdateConfig | null>(null)
   const [repo, setRepo] = useState('')
   const [token, setToken] = useState('')
   const [advanced, setAdvanced] = useState(false)
 
   useEffect(() => {
-    void invoke('delivery.updateStatus').then(setStatus)
     void invoke('delivery.updateConfig').then((c) => { setCfg(c); setRepo(c.repo) })
   }, [])
-  useEvent('delivery.update', setStatus)
 
-  const busy = status?.state === 'checking' || status?.state === 'downloading'
+  const busy = status?.state === 'checking' || status?.state === 'downloading' || status?.state === 'installing'
   const patch = (p: Parameters<typeof invoke<'delivery.setUpdateConfig'>>[1]): void => { void invoke('delivery.setUpdateConfig', p).then(setCfg) }
 
   return (
@@ -39,9 +41,8 @@ export function UpdateSettings(): React.JSX.Element {
           <div className="display" style={{ fontSize: 15 }}>Updates</div>
           <div className="muted">Version {status?.version ?? '…'}{status?.checkedAt && ` · zuletzt geprüft ${new Date(status.checkedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`}</div>
         </div>
-        {status?.state === 'ready'
-          ? <Button kind="accent" icon="rotate-cw" onClick={() => void invoke('delivery.installUpdate')}>Jetzt neu starten</Button>
-          : <Button icon="refresh-cw" disabled={busy || status?.state === 'disabled'} onClick={() => void invoke('delivery.checkUpdates').then(setStatus)}>Nach Updates suchen</Button>}
+        {status?.state === 'available' && <UpdateAction status={status} />}
+        <Button icon="refresh-cw" disabled={busy || status?.state === 'disabled'} onClick={() => void invoke('delivery.checkUpdates')}>Nach Updates suchen</Button>
       </div>
       <div className={status?.state === 'error' ? '' : 'secondary'} style={status?.state === 'error' ? { color: 'var(--error)' } : undefined}>{status ? stateText(status) : ''}</div>
       {status?.state === 'downloading' && (

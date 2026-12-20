@@ -101,7 +101,9 @@ export const claudeSubscription: AIModel[] = claudeAPI.map((m) => ({
   contextWindow: Math.min(m.contextWindow, 200_000), longPrompt: undefined
 }))
 
-export const allModels: AIModel[] = [...claudeAPI, ...openAI, ...claudeSubscription]
+export const codexModels: AIModel[] = openAI.map((m) => ({ ...m, id: 'codex:' + m.id, inputPerMTok: 0, outputPerMTok: 0, cacheReadPerMTok: 0, longPrompt: undefined }))
+export const allModels: AIModel[] = [...claudeAPI, ...openAI, ...claudeSubscription, ...codexModels]
+export const isCodexModel = (id: string): boolean => id === 'codex:default' || codexModels.some((m) => m.id === id)
 export const autoID = 'auto'
 export const codexChatID = 'codex:default'
 export const defaultModelID = 'claude-sonnet-5-5'
@@ -144,7 +146,7 @@ export function modelDisplayName(id: string): string {
   if (id === codexChatID) return 'Codex · ChatGPT-Abo'
   const m = modelFor(id)
   if (!m) return id
-  return m.provider === 'claudeCode' ? `${modelName(m)} · Abo` : modelName(m)
+  return m.provider === 'claudeCode' || isCodexModel(id) ? `${modelName(m)} · Abo` : modelName(m)
 }
 
 export const providerFor = (id: string): Provider => id === codexChatID ? 'openai' : modelFor(id)?.provider ?? 'anthropic'

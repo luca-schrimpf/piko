@@ -43,7 +43,7 @@ Die Mac-App **Piko** (Swift/SwiftUI, Quellen in `../Piko/`) wird als **eine Elec
 | **C Stimme & Diktat** | ✅ fertig (20.12.): Hauptprozess (TTS OpenAI/ElevenLabs/Supertonic/Pocket TTS über onnxruntime-node, Diktat per Kürzel, Text einfügen, Regieanweisungen, unsichtbares Audio-Fenster `voice-host`, Sprachstudio) und alle Views: `VoiceSettings`, `ComposerMic` (Mikrofon im Chat, ⇧⌘D/Strg+Umschalt+D, Pegel, Stopp nach 2,5 s Stille), `VoiceStudioPanel`, `VoiceNoteCard` (im Chat statt `<audio>`), `SpeakButton`, `VoicePicker`. | Spracherkennung läuft jetzt lokal mit Whisper (siehe Protokoll 20.12. nachts). Das Sprachstudio sitzt über dem Chat-Eingabefeld mit eigenem Textfeld statt Moduswechsel „Einsprechen/Chat“. Qwen (MLX) wird nicht angeboten. Auf Windows ist Diktat-Kürzel nur Drücken-Drücken (kein Halten). Nicht getestet: Modell-Download, Einsprechen, echtes Diktat. |
 | **D Video & TikTok** | ✅ Ansichten umgesetzt. TikTok-Einrichtung, Übersicht, Regie-Chat, Parts und Galerie. Das Video-Studio und die Higgsfield-Anzeige sind im Chat eingebunden. | Echte Higgsfield-Videogenerierung und Guthabenabfrage mit einem angemeldeten Konto stehen noch aus. Die Tests auf dem Mac nutzten Beispieldateien und simulierte Antworten. |
 | **E Bibliothek & Automationen** | ✅ fertig: Workspaces (`library/workspace.ts`), Skills (Import Ordner/ZIP/GitHub), Verbindungen/MCP über `claude` CLI, Automationen + Nachholen nach dem Aufwachen, Login-Item, iPhone-Eingang, alle Views. | Marken-Logos bei Verbindungen (jetzt Lucide-Icons); PDFs in Skills werden nicht als Text gelesen. |
-| **F Auslieferung** | ✅ fertig: `electron-builder.yml` (NSIS x64+arm64 in einem Installer, ohne Admin; Mac dmg/zip ad-hoc signiert), `scripts/fetch-binaries.mjs`, Workflows `.github/workflows/desktop-release.yml` (Tag `v*`) und `desktop-ci.yml`, Auto-Update (electron-updater, GitHub, optional Token), Einrichtungs-Assistent, `README.md`. | **Nichts davon auf Windows getestet.** Die Zip-Struktur der BtbN-ffmpeg-Builds ist ungeprüft. Mac-Auto-Update braucht eine Developer-ID. |
+| **F Auslieferung** | ✅ fertig: `electron-builder.yml` (NSIS x64+arm64 in einem Installer, ohne Admin; Mac dmg/zip ad-hoc signiert), `scripts/fetch-binaries.mjs`, Workflows `.github/workflows/desktop-release.yml` (Tag `v*`) und `desktop-ci.yml`, Auto-Update (electron-updater, GitHub, optional Token), Einrichtungs-Assistent, `README.md`. | Auf Windows 11 ARM64 in UTM sind Installation, Startmenü und echter Versionswechsel mit Banner und automatischem Neustart geprüft. Installation und Update auf x64, Deinstallation und GitHub-Auslieferung bleiben offen. Mac-Auto-Update braucht eine Developer-ID. |
 
 ## Was schon getestet ist (Mac, `npm run dev`)
 
@@ -67,13 +67,13 @@ Die Mac-App **Piko** (Swift/SwiftUI, Quellen in `../Piko/`) wird als **eine Elec
 5. **Unsigniert:**
    - Windows zeigt die SmartScreen-Warnung (im README erklärt).
    - Mac: Auto-Update braucht eine Apple-Developer-ID.
-6. **Ungetestet auf Windows:**
+6. **Noch offen auf Windows:**
    - `run()` mit `.cmd`-Shims und Quoting
    - `claude.exe`/`claude.cmd` finden
    - Text einfügen per PowerShell `SendKeys`
-   - globalShortcut
-   - onnxruntime-node auf win32-arm64
-   - Tray-Icon (ICO/PNG)
+   - Physische Betätigung des globalen Kurzbefehls. Die Registrierung von Strg+Umschalt+Leertaste ist geprüft.
+   - Mikrofon und Diktat Ende zu Ende. Die ARM64-ONNX-Bibliothek lässt sich laden.
+   - Optische Prüfung des Tray-Icons. Der Tray-Renderer startet.
    - `titleBarOverlay`: Platz rechts oben für die Fensterknöpfe in Rail und Kopfzeilen
 
 7. ✅ **Erledigt (20.12. nachts), lokales Whisper ist eingebaut.** Früher: Das Original nutzt Apples Spracherkennung (gratis, offline). Die Electron-App schickt Aufnahmen an OpenAI (`gpt-4o-transcribe`), das braucht einen OpenAI-API-Key. Der Nutzer arbeitet mit dem Claude-Abo ohne API-Guthaben, also geht Diktat bei ihm so nicht. Lösungsidee: lokales Whisper über das schon eingebaute onnxruntime-node (z. B. ein Whisper-ONNX-Modell von Hugging Face, wie die Piko-Stimmen einmal laden), OpenAI nur als Option. Datei: `src/main/voice/dictation.ts` (`transcribeBytes`).
@@ -89,10 +89,10 @@ App mit `npx electron-vite dev -- --remote-debugging-port=9222` starten (im Hint
 ## Nächste Aufgaben (Reihenfolge)
 
 1. **Chat echt testen (Mac):** Nutzer speichert das Token, dann Nachricht senden, Tool-Freigaben, Stopp und Coding-Agent prüfen. Fehler in `runtime/` beheben. Der aktuelle lokale Apple-Silicon-Testbuild liegt unter `desktop/dist/mac-test/mac-arm64/Piko.app`. Token in Einstellungen → KI-Anbieter → Claude (Abo) eintragen.
-2. *(Verschoben ans Ende, siehe Punkt 7a.)* **Windows-Build in der UTM-VM testen:** Der Nutzer hat UTM mit Windows 11 **ARM** auf seinem Mac.
-   - `node scripts/fetch-binaries.mjs win32-arm64 win32-x64`, dann `npm run dist:win`.
-   - Installer in der VM installieren und Einrichtung, Chat, Tray, Kürzel und Diktat prüfen.
-   - Alternativ den Workflow `desktop-release.yml` manuell ohne Publish auslösen und das Artefakt nehmen.
+2. **Windows 11 ARM (UTM): Start, Funktionstest, Installation und Startmenü bestanden** für Git-Stand `018765f` plus lokaler NSIS-Konfiguration (siehe Protokoll).
+   - Offen sind der Installationsablauf mit Dialogen, Installation und Start auf x64, Deinstallation, echte KI-Anmeldungen und Diktat mit Mikrofon.
+   - Den Installer über den GitHub-Workflow als Artefakt bauen und die Auslieferung prüfen. Der derzeit installierte Testbuild lässt sich in UTM über Start → Piko öffnen.
+   - Das Ein-Klick-Update von 0.1.0 auf 0.1.1 lief in einer separaten UTM-Testinstallation mit echten NSIS-Paketen über einen lokalen Update-Server. Offen sind der Test mit einem veröffentlichten GitHub-Release und der Windows-x64-Updatepfad.
 3. ~~Fehlende Views von C~~ ✅ und ~~lokale Spracherkennung~~ ✅ erledigt. Video-Studio und Higgsfield-Anzeige aus Aufgabe 4 sind ebenfalls umgesetzt.
 4. **Video & TikTok:** Ansichten umgesetzt und mit Testdaten auf dem Mac geprüft. Live-Test mit Higgsfield, manuelle Dateiauswahl und Drag-and-drop mit echten Dateien sind zurückgestellt.
 5. **Rest von B:**
@@ -102,7 +102,6 @@ App mit `npx electron-vite dev -- --remote-debugging-port=9222` starten (im Hint
    - **Mac-App-Icon erledigt:** Originalgrößen im App-Paket, Original-PNG im Dock beim Entwickeln und Vorlagen-Symbol in der Menüleiste geprüft.
    - Windows-Kürzel aus Problem 3
 6. **Windows-Feinschliff:** alles aus Problem 6, Titelleiste und Abstände, Schriften (Segoe UI Variable).
-7a. **Jetzt erst Windows** (Punkt 2), wenn auf dem Mac alles wie im Original läuft.
 7. **Erstes Release:**
    - Vorher klären: Repo privat oder öffentlich, Releases-Repo (Problem 4).
    - `package-lock.json` committen (Workflows nutzen `npm ci`), dann Tag `v0.1.0` setzen.
@@ -117,6 +116,21 @@ App mit `npx electron-vite dev -- --remote-debugging-port=9222` starten (im Hint
 - Kommunikation mit dem Nutzer: Deutsch, kurz, ohne Fachjargon.
 
 ## Laufendes Protokoll (neueste oben)
+
+- **Echtes Update in Windows 11 ARM64 (UTM) von 0.1.0 auf 0.1.1.** Beide Versionen wurden als NSIS-Pakete gebaut. Die separat installierte Variante „Piko Update Test“ hatte ein eigenes Profil und erhielt die Update-Metadaten vom lokalen Server. Nach dem Start erschien automatisch „Update auf Piko 0.1.1 verfügbar“. Der Klick im sichtbaren Fenster startete den Download über electron-updater. Windows installierte 0.1.1 und startete die neue EXE selbst mit `--updated`. Das Prüfprotokoll und der Screenshot des Banners liegen unter `C:/Users/Public/Documents/Piko-UTM-RealUpdate/run`. Die normale Piko-Installation lag weiterhin bei 0.1.0. Der Test verwendete eigens gebaute Pakete. Die Auslieferung über einen veröffentlichten GitHub-Release steht noch aus.
+  - Das neue Piko-Fenster war in der Windows-Benutzersitzung sichtbar. Das gesetzte Budget von 12,34 USD und der Abschluss der Einrichtung blieben im Testprofil erhalten. Der Debug-Port öffnete sich beim Neustart nicht erneut. Fenster, Prozess und installierte Version wurden direkt in Windows abgeglichen, die gespeicherten Werte per SQLite gelesen. Die Test-App wurde geschlossen, der lokale Server beendet und die temporären Testaufgaben entfernt.
+
+- **Update-Banner für Electron-Piko eingebaut.** Der Hauptprozess prüft GitHub-Releases kurz nach dem Start, alle vier Stunden und auf Wunsch in den Einstellungen. Auf Windows und auf Developer-ID-signierten Macs startet „Aktualisieren & neu starten“ den Download und danach die Installation mit Neustart. Auf den derzeit ad hoc signierten Macs öffnet der Banner das gefundene GitHub-Release für die manuelle Installation per Finder. Einstellungen für Repository, privates Token und Stabil/Beta werden weiterverwendet.
+  - Der Tag-Workflow sammelt zuerst Windows- und Mac-Pakete und veröffentlicht den GitHub-Release erst nach vollständigem Upload in einen Entwurf. Die optionalen GitHub-Secrets für die Mac-Signatur und Notarisierung stehen in `README.md`. Eine ad-hoc-Installation braucht für den Wechsel zur ersten Developer-ID-Version einmal den Finder.
+  - Auf dem Mac mit isoliertem Profil und simuliertem Release geprüft. Banner, GitHub-Ziel, Download-Fortschritt, Fehler und Wiederholung sowie Aufruf zur Installation mit Neustart funktionieren im Test. Typecheck und Build bestanden. Der ARM64-ZIP-Paketbau erzeugte `latest-mac.yml` mit passender Prüfsumme. Der Veröffentlichungsablauf ist mit simuliertem `gh` geprüft. Echte Updates zwischen zwei Developer-ID-signierten Mac-Versionen stehen noch aus.
+
+- **Universeller Windows-Installer gebaut.** Basis ist Git-Stand `018765f`. `electron-builder.yml` verwendet jetzt NSIS-Toolset `1.2.1` (NSIS 3.12), weil der ältere Intel-Compiler auf dem Apple-Silicon-Mac nicht startet. Der lokale, unsignierte Installer enthält x64 und ARM64 und liegt unter `desktop/dist/windows-installer-utm/Piko-Setup-0.1.0.exe`. Die Kopie in der UTM-VM unter `C:/Users/Public/Documents/Piko-UTM-Installer-018765f/Piko-Setup-0.1.0.exe` wurde per SHA-256 verifiziert.
+  - **Installation bestanden.** Der NSIS-Installer lief in Windows 11 (ARM64, UTM) im angemeldeten Benutzerkonto ohne erhöhte Rechte und mit `/S` erfolgreich durch (Exitcode 0). Er installierte die native ARM64-EXE unter `%LOCALAPPDATA%/Programs/piko/Piko.exe` und erzeugte im persönlichen Startmenü `Piko.lnk` mit diesem Ziel.
+  - **Startmenü-Start bestanden.** Der erste automatisierte Start mit `Start-Process` zeigte kein Fenster. Nach dem Schließen der früheren entpackten Testinstanz öffnete Windows Explorer über die erzeugte Startmenü-Verknüpfung ein sichtbares Fenster der installierten App. Piko blieb geöffnet. Der temporäre Testtask wurde entfernt und der lokale Übertragungsserver beendet. Der Test öffnete die tatsächliche Verknüpfung programmgesteuert. Der normale Setup-Dialog und SmartScreen wurden dabei nicht geprüft.
+
+- **Erster Windows-Starttest bestanden.** Git-Stand `018765f` als entpackte Windows-ARM64-App auf dem Mac gebaut und in der laufenden Windows-11-UTM-VM im angemeldeten Benutzerkonto gestartet. Die gestartete App meldete `win32 / arm64`. Geprüft wurden Chatoberfläche, gespeicherte Codex-Auswahl, der verständliche Hinweis ohne Windows-Codex-Anmeldung, SQLite-Einstellungen einschließlich Monatsbudget, die Registrierung des Schnellfenster-Kürzels, Tray- und Schnellfenster-Renderer sowie das Laden des nativen ARM64-ONNX-Moduls. ffmpeg, ffprobe und yt-dlp meldeten ihre Versionen in Windows.
+  - Verifiziertes Testpaket auf dem Mac unter `desktop/dist/windows-utm/piko-win-arm64.zip` und in der VM unter `C:\Users\Public\Documents\Piko-UTM-018765f\piko-verified.zip`. Das entpackte `Piko.exe` liegt im gleichen Windows-Ordner. Der temporäre Starttask wurde entfernt. Der Debug-Port ist geschlossen. Windows hielt die unvollständige Erstkopie `piko-win-arm64.zip` noch gesperrt.
+  - Der Testbuild ist entpackt und wurde ohne Bearbeitung der Windows-EXE-Ressourcen erstellt. Offen bleiben der Installationstest mit NSIS, x64, echtes Claude/Codex unter Windows und Mikrofon-Diktat. Die GitHub-API lieferte für den neuesten öffentlich abrufbaren Release HTTP 404. Der lokale Test stand davon unabhängig zur Verfügung.
 
 
 - **Codex für den normalen Chat:** In der Modellauswahl unter OpenAI → „Mit ChatGPT-Abo“ → „Codex · ChatGPT-Abo“. Die gespeicherte Wahl `codex:default` nutzt das Standardmodell der Codex-CLI und setzt einen ChatGPT-Login voraus. Normale Chats starten Codex mit schreibgeschützter Shell im Agenten-Arbeitsordner und nutzen Pikos Freigaben für seine MCP-Werkzeuge. Die OpenAI-API-Auswahl und bestehende Coding-Agenten mit explizitem OpenAI-Modell behalten ihre bisherigen Wege.

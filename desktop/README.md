@@ -36,15 +36,16 @@ Ffmpeg und yt-dlp (für Video und Download) sind in Piko eingebaut; du musst nic
 
 ## Updates
 
-Piko sucht beim Start und danach alle paar Stunden nach einer neuen Version, lädt sie im Hintergrund und **fragt, bevor es neu startet**. Wenn du „Später“ wählst, wird sie beim nächsten Beenden installiert. Manuell: Einstellungen → Updates → **Nach Updates suchen**. Dort lässt sich auch der Kanal (Stabil/Beta) wählen.
+Piko sucht kurz nach dem Start und danach alle vier Stunden nach neuen GitHub-Releases. Ein Banner oben im Hauptfenster zeigt die neue Version an. Unter **Einstellungen → Updates** kannst du auch gezielt suchen und den Kanal (Stabil/Beta) wählen.
 
-Hinweis Mac: Automatische Updates brauchen eine Apple-Developer-Signatur. Solange die Mac-App nur ad hoc signiert ist, lädst du neue Versionen auf dem Mac von Hand von der Release-Seite.
+- **Windows und Developer-ID-signiertes macOS:** „Aktualisieren & neu starten“ lädt das Paket, installiert es und öffnet Piko erneut. Laufende Arbeiten enden beim Neustart.
+- **Ad-hoc-signiertes macOS:** „GitHub-Release öffnen“ führt zur gefundenen Version. Lade die passende DMG für Apple Silicon (arm64) oder Intel (x64) herunter, beende Electron-Piko und ersetze dessen App-Bundle im Finder. Wenn auf demselben Mac auch das Swift-Original liegt, prüfe beim Ersetzen den Zielordner.
 
 ### Privates Repository
 
 Updates kommen aus den GitHub-Releases. Ist das Repository **privat**, kann Piko sie nur mit Zugang laden. Zwei Wege:
 
-- **Einfach (empfohlen):** ein *öffentliches* Repository nur für Releases anlegen (z. B. `luca-schrimpf/piko-releases`), dort die Installer veröffentlichen und in Piko unter Einstellungen → Updates → *Privates Repository / eigenes Releases-Repo* eintragen. Für den Release-Workflow dann in `electron-builder.yml` unter `publish` `repo` anpassen und ein Token mit Schreibrechten auf dieses Repo als Secret hinterlegen.
+- **Öffentliches Release-Repository:** Die Pakete können aus einem separaten, öffentlichen Repository kommen. Trage dessen Besitzer und Namen in Piko unter Einstellungen → Updates → *Privates Repository / eigenes Releases-Repo* ein. Der vorhandene Workflow veröffentlicht im Repository, in dem er läuft.
 - **Token:** Jeder Kollege erzeugt auf GitHub ein *Fine-grained personal access token* mit Lesezugriff „Contents: Read“ auf das Repository und trägt es unter Einstellungen → Updates ein (wird verschlüsselt gespeichert). Das manuelle Herunterladen des ersten Installers braucht ebenfalls Repository-Zugriff.
 
 ## Für Entwickler
@@ -72,7 +73,9 @@ Für ein bestimmtes Ziel: `node scripts/fetch-binaries.mjs win32-arm64 win32-x64
    git tag v0.2.0
    git push origin v0.2.0
    ```
-3. Der Workflow `Piko Desktop – Release` (`.github/workflows/desktop-release.yml`) baut auf `windows-latest` und `macos-latest`, lädt ffmpeg/yt-dlp, und veröffentlicht die Installer samt `latest.yml`/`latest-mac.yml` als GitHub-Release. Die laufenden Piko-Apps finden sie beim nächsten Update-Check.
+3. Der Workflow `Piko Desktop – Release` (`.github/workflows/desktop-release.yml`) baut auf `windows-latest` und `macos-latest` und lädt die Installer samt Update-Metadaten in einen Release-Entwurf. Sobald beide Plattformen gebaut und alle Dateien hochgeladen sind, veröffentlicht der Workflow das Release. Laufende Piko-Apps finden es beim nächsten Update-Check.
 4. Zum Testen ohne Release: im Actions-Tab „Piko Desktop – Release“ manuell starten (ohne „publish“) – die Installer liegen dann als Build-Artefakte bereit.
+
+Für den Ein-Klick-Updateweg auf dem Mac müssen die installierte Version und das Update mit derselben Developer-ID signiert sein. Für den Workflow setzt du `MAC_CSC_LINK` (Developer-ID-Zertifikat mit privatem Schlüssel als P12 in Base64), `MAC_CSC_KEY_PASSWORD`, `MAC_SIGNING_IDENTITY` (Zertifikatsname ohne „Developer ID Application: “) sowie `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` und `APPLE_TEAM_ID` für die Notarisierung. Die erste damit signierte Version wird bei einem Wechsel von einer ad-hoc-signierten Installation einmal im Finder installiert.
 
 Aufbau: `electron-builder.yml` (Installer-Einstellungen), `resources/` (Icon, Entitlements, geladene Programme), `scripts/fetch-binaries.mjs`, `src/main/delivery/` (Auto-Update, Einrichtungs-Prüfungen), `src/renderer/src/views/delivery/` (Einrichtungs-Assistent, Update-Einstellungen).

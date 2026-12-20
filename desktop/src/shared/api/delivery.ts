@@ -1,11 +1,12 @@
 // Delivery module (agent F): auto-update and the setup assistant.
 
-export type UpdateState = 'disabled' | 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'none' | 'error'
+export type UpdateState = 'disabled' | 'idle' | 'checking' | 'available' | 'downloading' | 'installing' | 'none' | 'error'
 export interface UpdateStatus {
   state: UpdateState
   version: string
   /** The newer version, when one was found. */
   newVersion?: string
+  action?: 'install' | 'release'
   /** 0–100 while downloading. */
   percent?: number
   message?: string
@@ -39,7 +40,7 @@ declare module '../ipc' {
   interface Api {
     'delivery.updateStatus': () => Promise<UpdateStatus>
     'delivery.checkUpdates': () => Promise<UpdateStatus>
-    /** Restarts Piko and installs the downloaded update. */
+    /** Installs the available update and restarts, or opens its GitHub release. */
     'delivery.installUpdate': () => Promise<void>
     'delivery.updateConfig': () => Promise<UpdateConfig>
     'delivery.setUpdateConfig': (patch: { channel?: 'stable' | 'beta'; repo?: string; token?: string | null }) => Promise<UpdateConfig>

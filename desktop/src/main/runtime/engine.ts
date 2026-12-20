@@ -4,7 +4,7 @@ import type { Agent, Chat, Message } from '@shared/models'
 import { isCoder, newAgent, newChat, newMessage, newFolder } from '@shared/models'
 import type { RuntimeError } from '@shared/api/runtime'
 import {
-  type Provider, autoID, codexChatID, contextWindowFor, modelDisplayName, modelFor, modelCost, providerFor, providerInfo, resolveModel,
+  type Provider, autoID, isCodexModel, contextWindowFor, modelDisplayName, modelFor, modelCost, providerFor, providerInfo, resolveModel,
   routeModel, subscriptionPrefix
 } from '@shared/catalog'
 import { agents, chats, folders, settings } from '../db'
@@ -74,7 +74,7 @@ export function prepare(agent: Agent, text: string): Route | RuntimeError {
   let provider = providerFor(modelID)
   const auto = agent.modelID === autoID
   const where = 'diesem Computer'
-  if (modelID === codexChatID) {
+  if (isCodexModel(modelID)) {
     if (!codex.isInstalled()) return rtError('Installiere Codex für den Chat über dein ChatGPT-Abo. Siehe Einstellungen → KI-Anbieter → Codex.', true)
     if (!codex.loginStatus().usesChatGPT) return rtError('Melde Codex mit deinem ChatGPT-Konto an. Siehe Einstellungen → KI-Anbieter → Codex.', true)
     if (isCoder(agent) && !existsSync(agent.projectPath)) return rtError(`Den Projektordner ${displayPath(agent.projectPath)} gibt es nicht mehr. Wähle ihn im Agenten-Editor neu.`)
@@ -720,7 +720,7 @@ async function orchestrate(call: ToolCall, row: Row, agent: Agent, ctx: RunCtx):
         project = valid
         // Coding agents run through Claude Code: the Abo variant of a Claude model.
         if (providerFor(model) === 'anthropic' && modelFor(subscriptionPrefix + model)) model = subscriptionPrefix + model
-        else if (model !== codexChatID && (model === autoID || providerFor(model) !== 'claudeCode')) model = 'abo:claude-opus-5-5'
+        else if (!isCodexModel(model) && (model === autoID || providerFor(model) !== 'claudeCode')) model = 'abo:claude-opus-5-5'
       }
       let helperNote = ''
       // A TikTok project's helpers start with the AI chosen in its setup; the video helper is a coding agent.

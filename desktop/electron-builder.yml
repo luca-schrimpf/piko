@@ -17,6 +17,9 @@ extraResources:
   - from: resources/icon.png
     to: icon.png
 npmRebuild: false
+toolsets:
+  # The legacy NSIS bundle's macOS compiler is Intel-only.
+  nsis: "1.2.1"
 
 publish:
   provider: github

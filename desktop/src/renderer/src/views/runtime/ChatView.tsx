@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Agent, Chat, Effort, Message } from '@shared/models'
 import { effortLabel } from '@shared/models'
 import type { ChatInfo, ContextInfo } from '@shared/api/runtime'
-import { codexChatID, modelDisplayName } from '@shared/catalog'
+import { isCodexModel, modelDisplayName } from '@shared/catalog'
 import { invoke, modKey, useEvent, useQuery } from '@/lib/api'
 import { Icon } from '@/components/Icon'
 import { Modal } from '@/components/ui'
@@ -362,7 +362,7 @@ export function ChatView({ agentId }: { agentId: string }): React.JSX.Element {
           </button>
           {usesSubscription
             ? <LimitRings compact={!!info?.hasVideoStudio} />
-            : agent.modelID === codexChatID ? null : (
+            : isCodexModel(agent.modelID) ? null : (
               <span className="pill" title={budgetFraction >= 1 ? 'Monatsbudget erreicht – neue Anfragen sind gestoppt' : `Verbrauch diesen Monat / Budget (${Math.round(budgetFraction * 100)} %)`}>
                 <Icon name={budgetFraction >= 1 ? 'octagon-alert' : budgetFraction >= 0.8 ? 'triangle-alert' : 'circle-dollar-sign'} size={14} color={budgetColor(budgetFraction)} />
                 <span style={{ color: 'var(--text)', fontWeight: 500 }}>{(info?.spentThisMonth ?? 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $</span>
