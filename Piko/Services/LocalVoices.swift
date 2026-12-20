@@ -466,19 +466,28 @@ final class LocalSpeech: @unchecked Sendable {
     }
 
     static func writeM4A(_ samples: [Float], sampleRate: Int, to file: URL) throws {
+        guard !samples.isEmpty else { throw Failure(message: String(localized: "Das Sprachmodell hat keinen Ton erzeugt. Bitte noch einmal versuchen.")) }
         guard let format = AVAudioFormat(standardFormatWithSampleRate: Double(sampleRate), channels: 1),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(max(1, samples.count))) else {
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else {
             throw Failure(message: "Audio ließ sich nicht anlegen.")
         }
         buffer.frameLength = AVAudioFrameCount(samples.count)
-        samples.withUnsafeBufferPointer { source in
-            if let base = source.baseAddress { buffer.floatChannelData![0].update(from: base, count: samples.count) }
+        // The encoder fails on NaN or values far outside ±1.
+        let channel = buffer.floatChannelData![0]
+        for (index, sample) in samples.enumerated() { channel[index] = sample.isFinite ? max(-1, min(1, sample)) : 0 }
+        // AAC's highest bitrate depends on the sample rate: 128 kbit/s is too much for 24 kHz (Qwen3-TTS, Pocket TTS),
+        // where the encoder refuses with '!dat'. If a rate is still refused, the encoder picks its own.
+        let bitrate = sampleRate >= 44_100 ? 128_000 : sampleRate >= 32_000 ? 96_000 : 64_000
+        let base: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 1]
+        do {
+            try? FileManager.default.removeItem(at: file)
+            let output = try AVAudioFile(forWriting: file, settings: base.merging([AVEncoderBitRateKey: bitrate]) { $1 })
+            try output.write(from: buffer)
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            let output = try AVAudioFile(forWriting: file, settings: base.merging([AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue]) { $1 })
+            try output.write(from: buffer)
         }
-        try? FileManager.default.removeItem(at: file)
-        let output = try AVAudioFile(forWriting: file, settings: [
-            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 128_000,
-        ])
-        try output.write(from: buffer)
     }
 }
 

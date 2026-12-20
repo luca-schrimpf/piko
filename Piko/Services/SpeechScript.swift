@@ -58,6 +58,11 @@ enum SpeechScript {
             }
         }
         add(text[cursor...])
+        // A direction at the very end ("… überrascht. [lacht]") goes with the last sentence.
+        if let direction, let last = parts.indices.last, !parts[last].text.isEmpty {
+            let previous = parts[last].direction
+            parts[last].direction = previous.map { $0 + ", danach " + direction } ?? "am Ende " + direction
+        }
         if pause > 0 { parts.append(Part(pause: pause, text: "")) }
         return parts
     }
