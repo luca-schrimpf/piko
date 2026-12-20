@@ -97,7 +97,7 @@ final class VoiceStudioSession {
         // Pocket TTS writes about five times faster than it speaks, after listening to the voice once.
         case .pocket: 3 + Double(text.count) / 15 * 0.2
         // Qwen3-TTS on an M4: about as fast as it speaks, plus loading 3 GB.
-        case .qwen: 5 + Double(text.count) / 15 * 1.0
+        case .qwen, .qwenDesign: 5 + Double(text.count) / 15 * 1.0
         }
     }
 
