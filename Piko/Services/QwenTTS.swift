@@ -39,7 +39,7 @@ actor QwenSpeech {
 
     func unload(_ modelID: String) {
         models[modelID] = nil
-        MLX.GPU.clearCache()
+        Memory.clearCache()
     }
 
     private func load(_ model: LocalVoices.Model) async throws -> SpeechGenerationModel {
