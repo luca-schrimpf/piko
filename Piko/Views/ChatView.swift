@@ -776,6 +776,7 @@ struct ChatView: View {
 
     private var placeholder: String {
         if recordsVoice {
+            if voice.needsFirstModel { return String(localized: "Erst oben ein Sprachmodell laden, dann kannst du hier Text einsprechen") }
             return voice.installed ? String(localized: "Text zum Einsprechen – ↩ spricht ein, ⇧↩ neue Zeile")
                 : String(localized: "Text zum Einsprechen")
         }
@@ -783,7 +784,8 @@ struct ChatView: View {
     }
 
     /// The text field is locked while the agent works, except when it's text to record.
-    private var composerLocked: Bool { busy && !recordsVoice }
+    /// Busy agent, or the voice studio has no model yet (it shows the model list first).
+    private var composerLocked: Bool { recordsVoice ? voice.needsFirstModel : busy }
 
     private var imageChips: some View {
         ScrollView(.horizontal) {

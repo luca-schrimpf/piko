@@ -12,7 +12,7 @@ final class VoiceStudioSession {
     enum Mode { case record, chat }
 
     var mode: Mode = .record
-    private(set) var modelID = LocalVoices.supertonic.id
+    private(set) var modelID = LocalVoices.models[0].id
     private var voiceIDs: [String: String] = [:]
     private(set) var language = "de"
     private(set) var speed = 1.0
@@ -26,9 +26,11 @@ final class VoiceStudioSession {
 
     private var library: LocalVoiceStore { LocalVoiceStore.shared }
 
-    var model: LocalVoices.Model { LocalVoices.model(modelID) ?? LocalVoices.supertonic }
+    var model: LocalVoices.Model { LocalVoices.model(modelID) ?? LocalVoices.models[0] }
     var voice: LocalVoices.Voice { model.voices.first { $0.voiceID == voiceIDs[model.id] } ?? model.voices[0] }
     var installed: Bool { library.installed.contains(model.id) }
+    /// No voice model on this Mac yet: the composer first offers the library and waits for a download.
+    var needsFirstModel: Bool { !library.hasVoices }
     var recording: Bool { job != nil }
     var records: Bool { mode == .record }
 
@@ -38,12 +40,14 @@ final class VoiceStudioSession {
         speed = LocalVoiceStore.speed(for: agent.id)
         language = LocalVoiceStore.language(for: agent.id)
         expressive = LocalVoiceStore.expressive(for: agent.id)
+        library.refresh()
         if let stored = LocalVoiceStore.choice(for: agent.id) {
             let (model, voice) = LocalVoices.split(stored)
             modelID = model
             voiceIDs[model] = voice
         }
-        library.refresh()
+        // The saved model was removed but another one is here: use that instead of asking for a download.
+        if !installed, let other = library.installedModels.first { modelID = other.id }
     }
 
     func pick(_ model: LocalVoices.Model) {
@@ -86,6 +90,12 @@ final class VoiceStudioSession {
         // Pocket TTS writes about five times faster than it speaks, after listening to the voice once.
         case .pocket: 3 + Double(text.count) / 15 * 0.2
         }
+    }
+
+    /// Picks a model from the first-start list and downloads it.
+    func download(_ model: LocalVoices.Model) {
+        pick(model)
+        library.download(model)
     }
 
     func canRecord(_ text: String) -> Bool {
@@ -314,7 +324,9 @@ struct VoiceStudioStatus: View {
 
     var body: some View {
         Group {
-            if !session.installed {
+            if session.needsFirstModel {
+                firstModel
+            } else if !session.installed {
                 download
             } else if session.recording {
                 progress
@@ -346,6 +358,75 @@ struct VoiceStudioStatus: View {
         .padding(.horizontal, 8)
         .padding(.top, 4)
         .padding(.bottom, 8)
+    }
+
+    /// First start: every model of the library to choose from, so the user picks which one to download.
+    private var firstModel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Wähl zuerst ein Sprachmodell, dann spricht Piko selbst")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.textStrong)
+                Text("Einmal laden, danach läuft es offline und gratis auf deinem Mac. Weitere Modelle kannst du später über die Stimmenauswahl laden.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(LocalVoices.models) { model in
+                firstModelRow(model)
+            }
+            if let problem = library.problem {
+                Text(problem)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.error)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func firstModelRow(_ model: LocalVoices.Model) -> some View {
+        let progress = library.progress(model)
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(model.name)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.textStrong)
+                    Text(model.sizeText)
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(Theme.muted)
+                }
+                Text(model.blurb)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(model.license)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let progress {
+                    HStack(spacing: 8) {
+                        ProgressBar(fraction: progress)
+                        Text("\(Int((progress * 100).rounded())) %")
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(Theme.muted)
+                            .frame(width: 32, alignment: .trailing)
+                    }
+                    .padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 8)
+            if progress != nil {
+                Button("Abbrechen") { library.cancelDownload(model) }
+                    .controlSize(.small)
+            } else {
+                Button("Herunterladen") { session.download(model) }
+                    .buttonStyle(.primary)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline))
     }
 
     private var download: some View {
