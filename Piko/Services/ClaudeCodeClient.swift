@@ -28,10 +28,16 @@ enum ClaudeCodeClient {
     static let tokenAccount = "claudeCodeOAuthToken"
 
     /// Environment for every `claude` process: subscription only, and Piko's saved token if there is one.
-    static func environment() -> [String: String] {
+    static func environment(apiKey: String? = nil) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
         // An API key in the environment would make Claude Code bill the API instead of the subscription.
         env.removeValue(forKey: "ANTHROPIC_API_KEY")
+        if let apiKey {
+            // A coding agent on a Claude API model: billed to the key, not to the subscription.
+            env["ANTHROPIC_API_KEY"] = apiKey
+            env.removeValue(forKey: "CLAUDE_CODE_OAUTH_TOKEN")
+            return env
+        }
         if let token = KeychainStore.read(account: tokenAccount)?.trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty {
             env["CLAUDE_CODE_OAUTH_TOKEN"] = token
         }
@@ -120,7 +126,8 @@ enum ClaudeCodeClient {
     static func stream(model modelID: String, system: String, turns: [ClaudeTurn], agentName: String, effort: Effort,
                        workspace: URL, webSearch: Bool, mcpConfig: String? = nil,
                        coding: CodingSession? = nil, extraDirs: [URL] = [],
-                       readDirs: [URL] = [], connections: [MCPConnection] = []) -> AsyncThrowingStream<ClaudeStreamEvent, Error> {
+                       readDirs: [URL] = [], connections: [MCPConnection] = [],
+                       apiKey: String? = nil) -> AsyncThrowingStream<ClaudeStreamEvent, Error> {
         AsyncThrowingStream { continuation in
             guard let exe = executable else {
                 continuation.finish(throwing: ClaudeAPIError(status: nil, message: String(localized: "Claude Code ist auf diesem Mac nicht installiert. Mehr dazu in Einstellungen → Claude-Abo.")))
@@ -171,7 +178,7 @@ enum ClaudeCodeClient {
             // A new agent's folder exists only after its first saved file; Claude Code needs it to start in.
             if coding == nil { try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true) }
             process.currentDirectoryURL = coding?.project ?? workspace
-            var env = environment()
+            var env = environment(apiKey: apiKey)
             // Tools may wait for the user's OK or for a helper agent's whole coding task; give them time.
             env["MCP_TOOL_TIMEOUT"] = "7200000"
             env["MCP_TIMEOUT"] = "20000"

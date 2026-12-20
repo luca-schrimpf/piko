@@ -47,6 +47,8 @@ final class AgentFolder {
     @Relationship(deleteRule: .nullify, inverse: \Agent.folder) var agents: [Agent] = []
     /// Folder name under ~/Piko/Ordner (gemeinsam)/ for the shared knowledge (set on first use, see `AgentFolder.shared`).
     var workspaceFolder: String = ""
+    /// What the folder is: "" = an ordinary folder, "tiktok" = a TikTok project (see `TikTokProject`).
+    var kindRaw: String = ""
 
     init(name: String, sortIndex: Int) {
         self.id = UUID()
@@ -104,6 +106,9 @@ final class Agent {
     /// Leads others like the main agent: may list, brief and create agents and give them skills (each new agent
     /// and each skill change still needs the user's yes). For a folder's conductor.
     var canCreateAgents: Bool = false
+    /// Leads a TikTok project (its folder holds `TikTok-Projekt.json`): the first time it opens with the setup
+    /// steps instead of the chat.
+    var tiktokLead: Bool = false
     var modelID: String
     var effortRaw: String
     var statusRaw: String

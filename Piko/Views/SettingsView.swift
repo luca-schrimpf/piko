@@ -20,6 +20,7 @@ struct APIKeysSettings: View {
             ProviderKeySection(provider: .anthropic)
             ProviderKeySection(provider: .openai)
             ClaudeSubscriptionSection()
+            CodexSection()
             ElevenLabsKeySection()
             Section {
                 Text("Keys liegen nur im macOS-Schlüsselbund und werden nur an den jeweiligen Anbieter geschickt.")
@@ -28,6 +29,72 @@ struct APIKeysSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// "Codex": coding agents on OpenAI models run the local Codex CLI with its own login (ChatGPT or API key).
+/// Piko stores nothing for it; it only looks whether the CLI is there and signed in.
+struct CodexSection: View {
+    @State private var installed = CodexClient.isInstalled
+    @State private var status = CodexClient.loginStatus
+
+    var body: some View {
+        Section {
+            HStack(spacing: 10) {
+                ProviderLogo(provider: .openai, size: 18)
+                Text("Codex")
+                    .font(.headline)
+                Spacer()
+                statusLabel
+            }
+            if !installed {
+                command(CodexClient.installCommand, label: "Installieren")
+            } else if !status.loggedIn {
+                command(CodexClient.loginCommand, label: "Anmelden")
+            }
+            HStack {
+                Button("Status prüfen") { refresh() }
+                Spacer()
+                Link("Codex im Web", destination: URL(string: "https://chatgpt.com/codex")!)
+            }
+        } footer: {
+            Text(installed
+                 ? "Coding-Agenten mit einem OpenAI-Modell (z. B. der Video-Agent in TikTok-Projekten) arbeiten über Codex auf deinem Mac. Codex behält seine Anmeldung selbst; Piko speichert dafür nichts. Mit ChatGPT-Anmeldung zählt die Arbeit auf dein ChatGPT-Abo."
+                 : "Codex ist nicht installiert. Führe den Befehl im Terminal aus (braucht Node.js), danach „codex login“ – dann klick auf „Status prüfen“.")
+                .foregroundStyle(.secondary)
+        }
+        .onAppear(perform: refresh)
+    }
+
+    private func command(_ text: String, label: String) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            Text(text)
+                .font(.system(.body, design: .monospaced))
+                .textSelection(.enabled)
+            Button("Kopieren") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
+        }
+    }
+
+    @ViewBuilder private var statusLabel: some View {
+        if !installed {
+            Text("Codex nicht gefunden").foregroundStyle(.orange)
+        } else if status.usesChatGPT {
+            Label("Mit ChatGPT angemeldet", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+        } else if status.loggedIn {
+            Label("Mit API-Key angemeldet", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+        } else {
+            Text("Nicht angemeldet").foregroundStyle(.orange)
+        }
+    }
+
+    private func refresh() {
+        installed = CodexClient.isInstalled
+        status = CodexClient.loginStatus
     }
 }
 

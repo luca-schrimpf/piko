@@ -89,6 +89,8 @@ final class AgentRuntime {
         let apiKey: String
         let modelID: String
         let auto: Bool
+        /// A coding agent on an OpenAI model: runs through the Codex CLI (its own login), not the OpenAI API.
+        var codex = false
     }
 
     func set(_ mood: OrbMood?, for agentID: UUID) {
@@ -195,8 +197,35 @@ final class AgentRuntime {
             if auto {
                 modelID = "abo:claude-opus-5-5"
                 provider = .claudeCode
+            } else if provider == .anthropic {
+                // A Claude API model: Claude Code still does the work, billed to the API key instead of the subscription.
+                guard let key = KeychainStore.apiKey(for: .anthropic), !key.isEmpty else {
+                    return .failure(RuntimeError(message: String(localized: "Hinterlege zuerst deinen Anthropic-API-Key in den Einstellungen."), needsKey: true))
+                }
+                guard ClaudeCodeClient.isInstalled else {
+                    return .failure(RuntimeError(message: String(localized: "Coding-Agenten brauchen Claude Code auf diesem Mac. Mehr dazu in Einstellungen → Claude-Abo."), needsKey: true))
+                }
+                if let reason = Budget.blockReason(for: agent, context: context) {
+                    return .failure(RuntimeError(message: reason))
+                }
+                return .success(Route(provider: .claudeCode, apiKey: key, modelID: modelID, auto: false))
+            } else if provider == .openai {
+                // An OpenAI model: the Codex CLI does the work with its own login.
+                guard CodexClient.isInstalled else {
+                    return .failure(RuntimeError(message: String(localized: "Für OpenAI-Modelle braucht ein Coding-Agent Codex auf diesem Mac. Mehr dazu in Einstellungen → Codex."), needsKey: true))
+                }
+                guard CodexClient.loginStatus.loggedIn else {
+                    return .failure(RuntimeError(message: String(localized: "Codex ist nicht angemeldet. Führe im Terminal „codex login“ aus."), needsKey: true))
+                }
+                guard FileManager.default.fileExists(atPath: agent.projectPath) else {
+                    return .failure(RuntimeError(message: String(localized: "Den Projektordner \(agent.projectDisplayPath) gibt es nicht mehr. Wähle ihn im Agent-Editor neu.")))
+                }
+                if let reason = Budget.blockReason(for: agent, context: context) {
+                    return .failure(RuntimeError(message: reason))
+                }
+                return .success(Route(provider: .openai, apiKey: "", modelID: modelID, auto: false, codex: true))
             } else if provider != .claudeCode {
-                return .failure(RuntimeError(message: String(localized: "\(agent.name) arbeitet als Coding-Agent über Claude Code. Wähle im Agent-Editor ein Modell mit „· Abo“.")))
+                return .failure(RuntimeError(message: String(localized: "\(agent.name) arbeitet als Coding-Agent. Wähle im Agent-Editor ein Claude- oder OpenAI-Modell.")))
             }
             guard FileManager.default.fileExists(atPath: agent.projectPath) else {
                 return .failure(RuntimeError(message: String(localized: "Den Projektordner \(agent.projectDisplayPath) gibt es nicht mehr. Wähle ihn im Agent-Editor neu.")))
@@ -234,7 +263,8 @@ final class AgentRuntime {
         var route = route
         var outcome = await loop(agent: agent, chat: chat, context: context, route: route, turns: Self.turns(for: chat), owner: owner)
         if agent.isCoder, !chat.claudeSessionID.isEmpty, !outcome.wroteSomething, !outcome.cancelled,
-           let failure = outcome.failure as? ClaudeAPIError, failure.message.localizedCaseInsensitiveContains("conversation found") {
+           let failure = outcome.failure as? ClaudeAPIError,
+           route.codex ? CodexClient.isMissingThread(failure.message) : failure.message.localizedCaseInsensitiveContains("conversation found") {
             // Claude Code no longer has the session (deleted or another Mac): start a new one with the chat as text.
             chat.claudeSessionID = ""
             outcome = await loop(agent: agent, chat: chat, context: context, route: route, turns: Self.turns(for: chat), owner: owner)
@@ -278,25 +308,49 @@ final class AgentRuntime {
         let agentID = agent.id
         let provider = route.provider
         let modelID = route.modelID
-        let system = Self.systemPrompt(for: agent, context: context, viaClaudeCode: provider == .claudeCode)
+        let codex = route.codex
+        let system = Self.systemPrompt(for: agent, context: context, viaClaudeCode: provider == .claudeCode || codex, viaCodex: codex)
         let effort = agent.effort
         let webSearch = agent.webSearch
-        let coder = agent.isCoder && provider == .claudeCode
+        // Claude Code or Codex: a CLI with its own tools, Piko's tools through ToolBridge.
+        let viaCLI = provider == .claudeCode || codex
+        let coder = agent.isCoder && viaCLI
         let skills = agent.skills
         // Outside connections (Higgsfield …) only reach Claude Code; other providers don't get them.
         let connections = provider == .claudeCode ? agent.activeConnections : []
-        var coderTools: [ToolSpec] = [CodingTools.permissionSpec]
+        // Codex can't hand its prompts to Piko (see CodexClient): no permission tool.
+        var coderTools: [ToolSpec] = codex ? [] : [CodingTools.permissionSpec]
         if agent.macAssistant { coderTools += MacTools.specs }
         if !skills.isEmpty { coderTools += SkillTools.specs }
         // A coding agent can lead too: teams, chains, voiceovers (e.g. a video studio that renders in its project).
         coderTools += GalleryTools.specs + TeamTools.specs + ChainTools.specs + VoiceoverTools.specs + Orchestrator.specs(for: agent)
         let connectionTools: [ToolSpec] = connections.isEmpty ? [] : MediaTools.specs + CardTools.specs
         let tools: [ToolSpec] = (coder ? coderTools : Self.tools(for: agent)) + connectionTools
-        let coding = coder ? ClaudeCodeClient.CodingSession(
-            project: agent.projectURL!, resume: chat.claudeSessionID.isEmpty ? nil : chat.claudeSessionID,
+        let codexThread = CodexClient.thread(fromSession: chat.claudeSessionID)
+        let claudeSession = chat.claudeSessionID.isEmpty || codexThread != nil ? nil : chat.claudeSessionID
+        let coding = coder && !codex ? ClaudeCodeClient.CodingSession(
+            project: agent.projectURL!, resume: claudeSession,
             newSessionID: UUID().uuidString.lowercased(), acceptEdits: agent.allowWrites,
             attachments: ImageAttachments.folder(for: agent), browser: agent.browserTesting) : nil
         defer { browserGranted.remove(agentID) }
+        var codexSession: CodexClient.CodingSession?
+        if coder, codex, let project = agent.projectURL {
+            // Codex can't ask about single commands: one OK for the whole run, its sandbox keeps it in the project.
+            var canWrite = agent.allowWrites && agent.allowCommands
+            if !canWrite {
+                let decision = await askApproval(ApprovalRequest(
+                    title: String(localized: "\(agent.name) möchte mit Codex im Projekt arbeiten"),
+                    detail: String(localized: "Codex ändert Dateien und führt Befehle aus, ohne einzeln zu fragen – nur in \(agent.projectDisplayPath) und im Piko-Ordner des Agenten. Ohne Erlaubnis liest er nur."),
+                    preview: nil, canAlwaysAllow: true), acting: agent, owner: owner)
+                if decision == .always {
+                    agent.allowWrites = true
+                    agent.allowCommands = true
+                }
+                canWrite = decision != .deny
+            }
+            codexSession = CodexClient.CodingSession(project: project, resume: codexThread, canWrite: canWrite,
+                                                     writableDirs: [agent.workspace.root])
+        }
         /// Claude Code's own tool calls → their rows, to add the result when it comes.
         var externalRows: [String: Message] = [:]
         // Assistants need the time of day ("in einer Stunde"); only the newest message carries it, so the cache stays warm.
@@ -337,7 +391,7 @@ final class AgentRuntime {
 
             // Claude Code reaches Piko's own tools through a local MCP session for this turn.
             var bridge: (config: String, token: String)?
-            if provider == .claudeCode {
+            if viaCLI {
                 bridge = try? await ToolBridge.shared.open(tools: tools) { [weak self] call in
                     guard let self else { return ("Piko ist nicht bereit.", true) }
                     if call.name == CodingTools.permissionToolName {
@@ -360,13 +414,20 @@ final class AgentRuntime {
                     AnthropicClient.stream(apiKey: route.apiKey, model: modelID, system: system, messages: transcript, effort: effort,
                                            tools: tools, webSearch: webSearch, container: container)
                 case .openai:
-                    OpenAIClient.stream(apiKey: route.apiKey, model: modelID, system: system, input: transcript, effort: effort,
-                                        tools: tools, webSearch: webSearch)
+                    if let codexSession {
+                        CodexClient.stream(model: modelID, system: system, turns: turns, agentName: agent.name, effort: effort,
+                                           coding: codexSession, webSearch: webSearch,
+                                           bridgeURL: CodexClient.bridgeURL(fromConfig: bridge?.config))
+                    } else {
+                        OpenAIClient.stream(apiKey: route.apiKey, model: modelID, system: system, input: transcript, effort: effort,
+                                            tools: tools, webSearch: webSearch)
+                    }
                 case .claudeCode:
                     ClaudeCodeClient.stream(model: modelID, system: system, turns: turns, agentName: agent.name, effort: effort,
                                             workspace: agent.workspace.root, webSearch: webSearch, mcpConfig: bridge?.config,
                                             coding: coding, extraDirs: agent.workspace.sharedRoots,
-                                            readDirs: skills.map(\.folder), connections: connections)
+                                            readDirs: skills.map(\.folder), connections: connections,
+                                            apiKey: route.apiKey.isEmpty ? nil : route.apiKey)
                 }
                 for try await event in events {
                     switch event {
@@ -378,7 +439,7 @@ final class AgentRuntime {
                     case .toolActivity:
                         flush()
                         // Claude Code's tool rows land between texts: start a new answer bubble after them.
-                        if provider == .claudeCode { segment = nil }
+                        if viaCLI { segment = nil }
                         set(.tool, for: agentID)
                     case .text(let text):
                         pending += text
@@ -439,7 +500,9 @@ final class AgentRuntime {
             let output = end?.outputTokens ?? (cancelled ? (segment?.text.count ?? 0) / 4 : 0)
             if let finalInput = end?.inputTokens { input = finalInput }
             // Claude (Abo) reports the plain model id; it is still paid by the subscription, not per token.
-            let pricing = provider == .claudeCode ? ModelCatalog.model(for: modelID) : (ModelCatalog.model(for: servedBy) ?? ModelCatalog.model(for: modelID))
+            // Codex with a ChatGPT login: paid by the plan, nothing per token.
+            let pricing = codex ? (CodexClient.loginStatus.usesChatGPT ? nil : ModelCatalog.model(for: modelID))
+                : provider == .claudeCode ? ModelCatalog.model(for: modelID) : (ModelCatalog.model(for: servedBy) ?? ModelCatalog.model(for: modelID))
             let cost = (pricing?.cost(inputTokens: input, outputTokens: output, cacheWriteTokens: cacheWrite, cacheReadTokens: cacheRead) ?? 0)
                 + Double(end?.webSearches ?? 0) * Self.webSearchPriceUSD
             var costHolder = segment
@@ -879,6 +942,20 @@ final class AgentRuntime {
                     model = "abo:claude-opus-5-5"
                 }
             }
+            var helperNote = ""
+            // A TikTok project's helpers start with the AI the user chose in its setup, whatever model was asked for;
+            // the video helper is a coding agent in the project folder (the videos are built in code).
+            if agent.tiktokLead, let own = agent.folder, own.isTikTokProject {
+                let setup = TikTokProjects.shared.project(for: own)
+                let pick = TikTokAI.helper(for: setup, folder: own, purpose: args["purpose"] as? String ?? "")
+                if !pick.projectPath.isEmpty, let valid = CodingTools.validProject(pick.projectPath) {
+                    project = valid
+                    if let chosen = pick.model { model = chosen }
+                } else if project.isEmpty, let chosen = pick.model {
+                    model = chosen
+                }
+                helperNote = pick.note
+            }
             guard !everyone.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
                 throw ToolError("Einen Agenten „\(name)“ gibt es schon.")
             }
@@ -891,7 +968,8 @@ final class AgentRuntime {
             var folderName = (args["folder"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if folderName.isEmpty, !agent.isMain, let own = agent.folder { folderName = own.name }
             let folderLine = folderName.isEmpty ? "" : "\nOrdner: \(folderName)"
-            let preview = "Rolle: \(role)\nModell: \(ModelCatalog.displayName(for: model))" + projectLine + folderLine + skillLine + leadLine + (instructions.isEmpty ? "" : "\n\n\(instructions)")
+            let briefing = [instructions, helperNote].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            let preview = "Rolle: \(role)\nModell: \(ModelCatalog.displayName(for: model))" + projectLine + folderLine + skillLine + leadLine + (briefing.isEmpty ? "" : "\n\n\(briefing)")
             let request = ApprovalRequest(title: String(localized: "\(agent.name) möchte den Agenten „\(name)“ anlegen"), detail: String(localized: "Neuer Agent"), preview: preview, canAlwaysAllow: false)
             guard await askApproval(request, acting: agent, owner: owner) != .deny else {
                 row.text += " – abgelehnt"
@@ -899,7 +977,7 @@ final class AgentRuntime {
                 return String(localized: "Der Nutzer möchte diesen Agenten nicht. Frag nach, was er stattdessen möchte.")
             }
             let used = Set(((try? context.fetch(FetchDescriptor<Agent>())) ?? []).map(\.colorHex))
-            let created = Agent(name: name, role: role, systemPrompt: instructions,
+            let created = Agent(name: name, role: role, systemPrompt: briefing,
                                 colorHex: Theme.agentPalette.first { !used.contains($0) } ?? Theme.agentPalette.randomElement()!,
                                 modelID: model, sortIndex: (others.map(\.sortIndex).max() ?? 0) + 1)
             created.face = OrbFace.allCases.randomElement() ?? .classic
@@ -1012,6 +1090,17 @@ final class AgentRuntime {
             throw ToolError(String(localized: "\(target.name) konnte nicht antworten: \((failure as? ClaudeAPIError)?.message ?? failure.localizedDescription)"))
         }
         return outcome.text.isEmpty ? "\(target.name) hat nichts geantwortet." : "Antwort von \(target.name):\n\n\(outcome.text)"
+    }
+
+    /// A task from code on behalf of `lead` (a TikTok project's pipeline): runs like ask_agent – in the helper's task
+    /// chat, with the flight animation, approvals shown at the lead – and returns the helper's plain answer.
+    func assign(_ task: String, to target: Agent, from lead: Agent, context: ModelContext) async throws -> String {
+        set(.tool, for: lead.id)
+        defer { set(nil, for: lead.id) }
+        let answer = try await delegate(task, to: target, from: lead, context: context, owner: lead.id)
+        let prefix = "Antwort von \(target.name):\n\n"
+        guard answer.hasPrefix(prefix) else { throw ToolError(answer) }
+        return String(answer.dropFirst(prefix.count))
     }
 
     // MARK: Summaries
@@ -1242,7 +1331,7 @@ final class AgentRuntime {
     }
 
     /// `viaClaudeCode`: "Claude (Abo)" gets Piko's tools through ToolBridge, named mcp__piko__<name>.
-    static func systemPrompt(for agent: Agent, context: ModelContext, viaClaudeCode: Bool = false) -> String {
+    static func systemPrompt(for agent: Agent, context: ModelContext, viaClaudeCode: Bool = false, viaCodex: Bool = false) -> String {
         var parts = ["Du bist \(agent.name), ein KI-Agent in der Mac-App Piko. Deine Rolle: \(agent.role)."]
         let custom = agent.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !custom.isEmpty { parts.append(custom) }
@@ -1262,8 +1351,21 @@ final class AgentRuntime {
                 "Im Browser nichts kaufen, keine Passwörter eingeben, keine echten Bestellungen oder Nachrichten absenden und keine Einstellungen ändern; ",
                 "bei Live-Seiten nur ansehen und prüfen. Hängt Chrome nicht dran, sag dem Nutzer, dass er die Erweiterung „Claude in Chrome“ öffnen soll. ",
                 "Berichte, was du im Browser geprüft hast und was dabei herauskam (z. B. welche Anfragen mit welchem Status kamen). "].joined()
-            let testing = agent.browserTesting ? browserHint
+            let testing = agent.browserTesting && !viaCodex ? browserHint
                 : "Starte keine Befehle, die nicht von selbst enden (z. B. Dev-Server); sag dem Nutzer stattdessen, wie er es selbst testet. "
+            if viaCodex {
+                parts.append("""
+                Du bist ein Coding-Agent (OpenAI Codex) und arbeitest direkt im Projekt \(agent.projectDisplayPath) auf dem Mac des Nutzers – \
+                mit deinen normalen Werkzeugen (Shell, Dateien bearbeiten). Halte dich an die Konventionen des Projekts und an AGENTS.md bzw. CLAUDE.md, falls vorhanden. \
+                Piko hat dir für diesen Auftrag erlaubt, im Projektordner Dateien zu ändern und Befehle auszuführen; außerhalb davon nichts ändern. \
+                Lies zuerst den betroffenen Code, ändere dann gezielt und prüfe dein Ergebnis (z. B. Typecheck, Lint, Build oder Render), wenn das schnell geht. \
+                Ohne ausdrückliche Bitte: nichts committen, pushen, deployen. \
+                \(testing)\
+                Pikos eigene Werkzeuge erreichst du über den MCP-Server „piko“; wo unten mcp__piko__<name> steht, ist das Werkzeug <name> dieses Servers gemeint. \
+                Zum Schluss: fasse kurz und verständlich zusammen, was du geändert hast (Dateien), wie man es ausprobiert und was noch offen ist. \
+                Antworte auf Deutsch.
+                """)
+            } else {
             parts.append("""
             Du bist ein Coding-Agent und arbeitest direkt im Projekt \(agent.projectDisplayPath) auf dem Mac des Nutzers – \
             mit deinen normalen Werkzeugen (Read, Edit, Write, Bash, Glob, Grep). Halte dich an die Konventionen des Projekts und an CLAUDE.md, falls vorhanden. \
@@ -1275,6 +1377,7 @@ final class AgentRuntime {
             Zum Schluss: fasse kurz und verständlich zusammen, was du geändert hast (Dateien), wie man es ausprobiert und was noch offen ist. \
             Antworte auf Deutsch.
             """)
+            }
             if let skills = SkillTools.prompt(for: agent.skills, viaClaudeCode: true) { parts.append(skills) }
             parts.append(GalleryTools.promptHint.replacingOccurrences(of: "show_images", with: "mcp__piko__show_images"))
             parts.append(TeamTools.promptHint.replacingOccurrences(of: "start_team", with: "mcp__piko__start_team")
@@ -1282,7 +1385,7 @@ final class AgentRuntime {
             parts.append(ChainTools.promptHint(viaClaudeCode: true))
             parts.append(VoiceoverTools.promptHint(viaClaudeCode: true))
             if agent.canCreateAgents { parts.append(Orchestrator.leadHint(for: agent, viaClaudeCode: true)) }
-            parts.append("Ergebnisse von Teams und Arbeitsketten liegen in deinem Piko-Ordner \(agent.workspace.root.path); lies sie dort mit Read.")
+            parts.append("Ergebnisse von Teams und Arbeitsketten liegen in deinem Piko-Ordner \(agent.workspace.root.path); lies sie dort\(viaCodex ? "" : " mit Read").")
             if !agent.activeConnections.isEmpty { parts.append(MediaTools.promptHint(agent.activeConnections, viaClaudeCode: true)) }
             parts.append("Heute ist \(Date.now.formatted(date: .complete, time: .omitted)).")
             return parts.joined(separator: "\n\n")

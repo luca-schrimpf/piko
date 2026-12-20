@@ -49,6 +49,8 @@ enum Orchestrator {
                                          "description": "Namen passender Skills aus list_skills, die der Agent bekommt; leer wenn keiner passt"],
                               "can_create_agents": ["type": "boolean",
                                                     "description": "true nur für einen Dirigenten, der selbst Agenten anlegen, beauftragen und mit Skills ausstatten soll (z. B. der Leiter eines Ordners); sonst false"],
+                              "purpose": ["type": "string", "enum": ["", "story", "video"],
+                                          "description": "Nur in einem TikTok-Projekt: „story“ für Ideen, Recherche und Skripte, „video“ für den Helfer, der die Videos als Coding-Agent im Code baut (Piko setzt dann Modell und Projektordner); sonst leer"],
                               "model": ["type": "string", "enum": [ModelCatalog.autoID] + ModelCatalog.all.map(\.id),
                                         "description": "Modell nach der Arbeit des Agenten: abo:claude-opus-5-5 für Code und schweres Denken, abo:claude-sonnet-5-5 für Recherche und Texte, abo:claude-haiku-5-5 für einfache Routine; „auto“ wenn unklar"]],
                  needsApproval: true),

@@ -441,7 +441,11 @@ struct AgentEditorView: View {
         if !projectPath.isEmpty { panel.directoryURL = URL(fileURLWithPath: projectPath) }
         guard panel.runModal() == .OK, let url = panel.url, let valid = CodingTools.validProject(url.path) else { return }
         projectPath = valid
-        // Coding agents run through Claude Code: switch to the Abo variant of the chosen model.
+        // Coding agents run through Claude Code (or Codex for OpenAI models, once it's connected):
+        // otherwise switch to the Abo variant of the chosen model.
+        if ModelCatalog.provider(for: modelID) == .openai, CodexClient.isConnected {
+            return
+        }
         if ModelCatalog.provider(for: modelID) == .anthropic, ModelCatalog.model(for: ModelCatalog.subscriptionPrefix + modelID) != nil {
             modelID = ModelCatalog.subscriptionPrefix + modelID
         } else if modelID != ModelCatalog.autoID, ModelCatalog.provider(for: modelID) != .claudeCode {

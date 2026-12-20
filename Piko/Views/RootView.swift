@@ -59,7 +59,11 @@ struct RootView: View {
                     AgentListView(selectedAgentID: $selectedAgentID)
                         .frame(width: listWidth)
 
-                    if let agent = selectedAgent {
+                    if let agent = selectedAgent, agent.tiktokLead, agent.folder != nil {
+                        // A TikTok project's lead: its setup steps first, then the project's home or the chat.
+                        TikTokProjectPane(agent: agent)
+                            .id(agent.id)
+                    } else if let agent = selectedAgent {
                         ChatView(agent: agent)
                             .id(agent.id)
                     } else {

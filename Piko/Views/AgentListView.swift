@@ -35,6 +35,7 @@ struct AgentListView: View {
     @State private var folderKnowledge: AgentFolder?
     @State private var folderName = ""
     @State private var agentToDelete: Agent?
+    @State private var showNewTikTok = false
 
     private func matches(_ agent: Agent) -> Bool {
         let q = search.trimmingCharacters(in: .whitespaces)
@@ -57,7 +58,8 @@ struct AgentListView: View {
                     ForEach(folders) { folder in
                         let items = members(of: folder)
                         if !items.isEmpty || search.isEmpty {
-                            FolderHeader(title: folder.name, collapsed: collapsed.contains(folder.id)) {
+                            FolderHeader(title: folder.name, collapsed: collapsed.contains(folder.id),
+                                         icon: folder.isTikTokProject ? "play.rectangle" : nil) {
                                 toggle(folder.id)
                             }
                             .contextMenu {
@@ -106,6 +108,12 @@ struct AgentListView: View {
         .panel()
         .sheet(item: $folderKnowledge) { folder in
             FolderKnowledgeSheet(folder: folder)
+        }
+        .sheet(isPresented: $showNewTikTok) {
+            NewTikTokProjectSheet { lead in
+                if let folder = lead.folder { collapsed.remove(folder.id) }
+                selectedAgentID = lead.id
+            }
         }
         .sheet(item: $editorTarget) { target in
             AgentEditorView(target: target) { created in
@@ -160,6 +168,7 @@ struct AgentListView: View {
                 Button("Neuer Agent …", systemImage: "plus") { editorTarget = .new }
                 Button("Neuer Video-Agent …", systemImage: "film") { editorTarget = .newVideo }
                 Button("Neuer Voice-Agent …", systemImage: "waveform") { editorTarget = .newVoice }
+                Button("Neues TikTok-Projekt …", systemImage: "play.rectangle.on.rectangle") { showNewTikTok = true }
                 Button("Neuer Ordner …", systemImage: "folder.badge.plus") {
                     folderName = ""
                     showNewFolder = true
@@ -176,7 +185,7 @@ struct AgentListView: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .raised(in: .rect(cornerRadius: 8))
-            .help("Neuer Agent oder Ordner")
+            .help("Neuer Agent, Ordner oder TikTok-Projekt")
         }
         .padding(.horizontal, 12)
         .padding(.top, 12)
@@ -193,6 +202,17 @@ struct AgentListView: View {
         .anchorPreference(key: OrbAnchorKey.self, value: .bounds) { [agent.id: OrbAnchor(bounds: $0, inset: agent.isMain ? 12 : 10)] }
         .buttonStyle(PressableStyle())
         .contextMenu {
+            if agent.tiktokLead, agent.folder != nil {
+                Button("Projekt-Übersicht", systemImage: "play.rectangle") {
+                    selectedAgentID = agent.id
+                    TikTokProjects.shared.show(.home, for: agent)
+                }
+                Button("Projekt-Einstellungen …", systemImage: "list.number") {
+                    selectedAgentID = agent.id
+                    TikTokProjects.shared.openSettings(for: agent)
+                }
+                Divider()
+            }
             Button("Bearbeiten …", systemImage: "slider.horizontal.3") { editorTarget = .edit(agent) }
             if !agent.isMain {
                 Menu("In Ordner verschieben") {
@@ -312,6 +332,7 @@ private struct HandoffFlight: View {
 struct FolderHeader: View {
     let title: String
     let collapsed: Bool
+    var icon: String? = nil
     let toggle: () -> Void
 
     var body: some View {
@@ -321,6 +342,10 @@ struct FolderHeader: View {
                     .font(.system(size: 9, weight: .semibold))
                     .rotationEffect(.degrees(collapsed ? 0 : 90))
                     .frame(width: 12)
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 11))
+                }
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
                 Spacer()
