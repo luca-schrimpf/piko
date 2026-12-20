@@ -12,10 +12,12 @@ final class VoiceStudioSession {
     enum Mode { case record, chat }
 
     var mode: Mode = .record
-    private(set) var modelID = LocalVoices.supertonic.id
+    private(set) var modelID = LocalVoices.models[0].id
     private var voiceIDs: [String: String] = [:]
     private(set) var language = "de"
     private(set) var speed = 1.0
+    /// "Stimme beschreiben" (Qwen3-TTS): the voice itself for Stimmdesign, how the speaker speaks for the others.
+    private(set) var voiceDescription = ""
     private(set) var startedAt: Date?
     private(set) var expected: Double = 5
     var problem: String?
@@ -24,9 +26,11 @@ final class VoiceStudioSession {
 
     private var library: LocalVoiceStore { LocalVoiceStore.shared }
 
-    var model: LocalVoices.Model { LocalVoices.model(modelID) ?? LocalVoices.supertonic }
+    var model: LocalVoices.Model { LocalVoices.model(modelID) ?? LocalVoices.models[0] }
     var voice: LocalVoices.Voice { model.voices.first { $0.voiceID == voiceIDs[model.id] } ?? model.voices[0] }
     var installed: Bool { library.installed.contains(model.id) }
+    /// No voice model on this Mac yet: the composer first offers the library and waits for a download.
+    var needsFirstModel: Bool { !library.hasVoices }
     var recording: Bool { job != nil }
     var records: Bool { mode == .record }
 
@@ -35,12 +39,15 @@ final class VoiceStudioSession {
         agentID = agent.id
         speed = LocalVoiceStore.speed(for: agent.id)
         language = LocalVoiceStore.language(for: agent.id)
+        voiceDescription = LocalVoiceStore.voiceDescription(for: agent.id)
+        library.refresh()
         if let stored = LocalVoiceStore.choice(for: agent.id) {
             let (model, voice) = LocalVoices.split(stored)
             modelID = model
             voiceIDs[model] = voice
         }
-        library.refresh()
+        // The saved model was removed but another one is here: use that instead of asking for a download.
+        if !installed, let other = library.installedModels.first { modelID = other.id }
     }
 
     func pick(_ model: LocalVoices.Model) {
@@ -59,6 +66,21 @@ final class VoiceStudioSession {
         if let agentID { LocalVoiceStore.setLanguage(code, for: agentID) }
     }
 
+    func setVoiceDescription(_ value: String) {
+        voiceDescription = value
+        if let agentID { LocalVoiceStore.setVoiceDescription(value, for: agentID) }
+    }
+
+    /// Whether the picked model takes a description.
+    var describesVoice: Bool { LocalVoices.describesVoice(model) }
+
+    /// The description to use for the picked model, or nil where it doesn't apply.
+    var activeDescription: String? {
+        guard describesVoice else { return nil }
+        let text = voiceDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
     func setSpeed(_ value: Double) {
         speed = value
         if let agentID { LocalVoiceStore.setSpeed(value, for: agentID) }
@@ -70,7 +92,19 @@ final class VoiceStudioSession {
 
     /// Measured on an M-series MacBook Air: about a quarter of the audio's length, plus loading the model once.
     func estimate(for text: String) -> Double {
-        1 + Double(text.count) / 15 * 0.27 / speed
+        switch model.kind {
+        case .supertonic: 1 + Double(text.count) / 15 * 0.27 / speed
+        // Pocket TTS writes about five times faster than it speaks, after listening to the voice once.
+        case .pocket: 3 + Double(text.count) / 15 * 0.2
+        // Qwen3-TTS on an M4: about as fast as it speaks, plus loading 3 GB.
+        case .qwen, .qwenDesign: 5 + Double(text.count) / 15 * 1.0
+        }
+    }
+
+    /// Picks a model from the first-start list and downloads it.
+    func download(_ model: LocalVoices.Model) {
+        pick(model)
+        library.download(model)
     }
 
     func canRecord(_ text: String) -> Bool {
@@ -83,7 +117,7 @@ final class VoiceStudioSession {
         guard canRecord(text) else { return }
         library.stopPreview()
         problem = nil
-        let voice = voice, model = model, language = language, speed = speed
+        let voice = voice, model = model, language = language, speed = speed, description = activeDescription
         expected = estimate(for: text)
         startedAt = .now
         job = Task {
@@ -97,7 +131,8 @@ final class VoiceStudioSession {
                 let stamp = Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)",
                                                          timeZone: .current, calendar: .current))
                 let file = folder.appendingPathComponent("\(stamp) \(AgentRuntime.fileSafe(voice.name)).m4a")
-                _ = try await LocalSpeech.shared.record(text, voice: voice.id, language: language, speed: speed, to: file)
+                _ = try await LocalSpeech.shared.record(text, voice: voice.id, language: language, speed: speed,
+                                                        instruction: description, to: file)
                 guard !Task.isCancelled else {
                     try? FileManager.default.removeItem(at: file)
                     return
@@ -119,7 +154,7 @@ final class VoiceStudioSession {
 
     /// ▶︎: the voice on the start of the user's text, or a stock sentence while the field is empty.
     func preview(_ voice: LocalVoices.Voice? = nil, text: String) {
-        library.togglePreview(voice ?? self.voice, language: language, text: text)
+        library.togglePreview(voice ?? self.voice, language: language, text: text, description: activeDescription)
     }
 }
 
@@ -132,6 +167,7 @@ struct VoiceStudioBar<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
 
     @State private var choosingVoice = false
+    @State private var describing = false
     private var library: LocalVoiceStore { LocalVoiceStore.shared }
 
     var body: some View {
@@ -145,8 +181,9 @@ struct VoiceStudioBar<Trailing: View>: View {
                 .help(text.trimmingCharacters(in: .whitespaces).isEmpty
                       ? String(localized: "Hörprobe von \(session.voice.name)")
                       : String(localized: "Die ersten Worte deines Textes mit \(session.voice.name) anhören"))
-                languageMenu
-                speedMenu
+                if session.model.languages.count > 1 { languageMenu }
+                if session.model.adjustableSpeed { speedMenu }
+                if session.describesVoice { descriptionChip }
             }
             Spacer(minLength: 8)
             trailing
@@ -177,7 +214,7 @@ struct VoiceStudioBar<Trailing: View>: View {
 
     private var languageMenu: some View {
         Menu {
-            ForEach(LocalVoices.languages, id: \.code) { entry in
+            ForEach(LocalVoices.languages(of: session.model), id: \.code) { entry in
                 Button(entry.name) { session.setLanguage(entry.code) }
             }
         } label: {
@@ -197,6 +234,28 @@ struct VoiceStudioBar<Trailing: View>: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Sprache des Textes – jede Stimme spricht alle 31 Sprachen")
+    }
+
+    /// "Stimme beschreiben": opens a field with templates and room for your own words.
+    private var descriptionChip: some View {
+        let described = session.activeDescription != nil
+        return Button { describing = true } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "text.bubble")
+                    .font(.system(size: 12))
+                    .foregroundStyle(described ? Theme.accent : Theme.muted)
+                Text("Stimme beschreiben")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.textStrong)
+                Chevron()
+            }
+            .chip()
+        }
+        .buttonStyle(.plain)
+        .help(session.activeDescription ?? String(localized: "Beschreib, wie die Stimme klingen soll – mit Vorlagen"))
+        .popover(isPresented: $describing, arrowEdge: .bottom) {
+            VoiceDescriptionEditor(session: session)
+        }
     }
 
     private var speedMenu: some View {
@@ -225,6 +284,77 @@ struct VoiceStudioBar<Trailing: View>: View {
 
     static func speedLabel(_ value: Double) -> String {
         value == 1 ? String(localized: "Normal") : value.formatted(.number.precision(.fractionLength(0...2))) + "×"
+    }
+}
+
+/// The "Stimme beschreiben" popover: your own text, or a template to start from.
+private struct VoiceDescriptionEditor: View {
+    @Bindable var session: VoiceStudioSession
+    @State private var text = ""
+
+    var body: some View {
+        let own = session.model.kind == .qwenDesign && session.voice.voiceID == QwenSpeech.ownVoiceID
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Stimme beschreiben")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.textStrong)
+            Text(own
+                 ? "So soll deine eigene Stimme klingen: Frau oder Mann, Alter, Stimmung, Tempo und eine Besonderheit. Deutsch ohne Akzent ist automatisch dabei."
+                 : session.model.kind == .qwenDesign
+                 ? "Optional: So soll \(session.voice.name) sprechen, z. B. Stimmung, Tempo, Stil. Leer = natürlich."
+                 : "Optional: So soll \(session.voice.name) sprechen, z. B. Stimmung und Tempo. Für Deutsch ohne Akzent nimm das Modell „Qwen3-TTS Stimmdesign“.")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            TextEditor(text: $text)
+                .font(.system(size: 13))
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .frame(height: 80)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline))
+                .onChange(of: text) { _, new in session.setVoiceDescription(new) }
+            Text("Vorlagen")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.muted)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                ForEach(QwenSpeech.templates, id: \.name) { template in
+                    Button { text = template.text } label: {
+                        Text(template.name)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(text == template.text ? Theme.ink : Theme.textStrong)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 26)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(text == template.text ? Theme.accent : Theme.card))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.hairline))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(template.text)
+                }
+            }
+            Text("Tipp: Im Text selbst wirken Regieanweisungen in eckigen Klammern für den folgenden Satz, z. B. [lacht], [flüstert], [aufgeregt] oder [Pause 2s].")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Leeren") { text = "" }
+                    .controlSize(.small)
+                    .disabled(text.isEmpty)
+                Spacer()
+                VoicePreviewButton(voice: session.voice, language: session.language, size: 24) {
+                    session.preview(text: "")
+                }
+                Text("Probe hören")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+        .padding(12)
+        .frame(width: 360)
+        .background(Theme.panel)
+        .onAppear { text = session.voiceDescription }
     }
 }
 
@@ -274,7 +404,9 @@ struct VoiceStudioStatus: View {
 
     var body: some View {
         Group {
-            if !session.installed {
+            if session.needsFirstModel {
+                firstModel
+            } else if !session.installed {
                 download
             } else if session.recording {
                 progress
@@ -306,6 +438,75 @@ struct VoiceStudioStatus: View {
         .padding(.horizontal, 8)
         .padding(.top, 4)
         .padding(.bottom, 8)
+    }
+
+    /// First start: every model of the library to choose from, so the user picks which one to download.
+    private var firstModel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Wähl zuerst ein Sprachmodell, dann spricht Piko selbst")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.textStrong)
+                Text("Einmal laden, danach läuft es offline und gratis auf deinem Mac. Weitere Modelle kannst du später über die Stimmenauswahl laden.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(LocalVoices.models) { model in
+                firstModelRow(model)
+            }
+            if let problem = library.problem {
+                Text(problem)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.error)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func firstModelRow(_ model: LocalVoices.Model) -> some View {
+        let progress = library.progress(model)
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(model.name)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.textStrong)
+                    Text(model.sizeText)
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(Theme.muted)
+                }
+                Text(model.blurb)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(model.license)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let progress {
+                    HStack(spacing: 8) {
+                        ProgressBar(fraction: progress)
+                        Text("\(Int((progress * 100).rounded())) %")
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(Theme.muted)
+                            .frame(width: 32, alignment: .trailing)
+                    }
+                    .padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 8)
+            if progress != nil {
+                Button("Abbrechen") { library.cancelDownload(model) }
+                    .controlSize(.small)
+            } else {
+                Button("Herunterladen") { session.download(model) }
+                    .buttonStyle(.primary)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline))
     }
 
     private var download: some View {
@@ -436,19 +637,33 @@ private extension View {
     }
 }
 
-/// The voice popover: voices of the picked model, each with ▶︎ on the user's own words, and the models below.
+/// The voice popover: voices of the picked model, each with ▶︎ on the user's own words, and below it the voice
+/// library: every model with what it can do, its size and licence, to download, pick or remove.
 private struct VoiceList: View {
     @Bindable var session: VoiceStudioSession
     let text: String
     var onDone: () -> Void
     private var library: LocalVoiceStore { LocalVoiceStore.shared }
-    @State private var confirmDelete = false
+    @State private var deleting: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            label("Stimme")
-            ForEach(session.model.voices) { voice in
-                voiceRow(voice)
+            label("Stimme · \(session.model.name)")
+            if session.installed {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(session.model.voices) { voice in
+                            voiceRow(voice)
+                        }
+                    }
+                }
+                .frame(height: min(CGFloat(session.model.voices.count) * 32, 260))
+            } else {
+                Text("Lade \(session.model.name) unten in der Bibliothek, dann erscheinen hier seine Stimmen.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
             }
             Text(text.trimmingCharacters(in: .whitespaces).isEmpty
                  ? "▶︎ spielt einen Beispielsatz. Mit Text im Eingabefeld hörst du dessen Anfang."
@@ -459,13 +674,21 @@ private struct VoiceList: View {
                 .padding(.horizontal, 8)
                 .padding(.top, 8)
             Divider().overlay(Theme.hairline).padding(.vertical, 8)
-            label("Sprachmodell")
+            label("Stimmen-Bibliothek")
             ForEach(LocalVoices.models) { model in
                 modelRow(model)
             }
+            if let problem = library.problem {
+                Text(problem)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+            }
         }
         .padding(8)
-        .frame(width: 340)
+        .frame(width: 380)
         .background(Theme.panel)
     }
 
@@ -512,18 +735,37 @@ private struct VoiceList: View {
 
     private func modelRow(_ model: LocalVoices.Model) -> some View {
         let installed = library.installed.contains(model.id)
-        return HStack(spacing: 8) {
+        let progress = library.progress(model)
+        return HStack(alignment: .top, spacing: 8) {
             Button {
                 session.pick(model)
             } label: {
-                HStack(spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.name)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Theme.textStrong)
+                        Text(model.blurb)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(installed ? String(localized: "Auf deinem Mac · \(model.sizeText)") : model.sizeText)
                             .font(.system(size: 11).monospacedDigit())
                             .foregroundStyle(Theme.muted)
+                        Text(model.license)
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let progress {
+                            HStack(spacing: 8) {
+                                ProgressBar(fraction: progress)
+                                Text("\(Int((progress * 100).rounded())) %")
+                                    .font(.system(size: 11).monospacedDigit())
+                                    .foregroundStyle(Theme.muted)
+                                    .frame(width: 32, alignment: .trailing)
+                            }
+                            .padding(.top, 2)
+                        }
                     }
                     Spacer(minLength: 8)
                     Image(systemName: "checkmark")
@@ -534,8 +776,26 @@ private struct VoiceList: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            if progress != nil {
+                Button("Abbrechen") { library.cancelDownload(model) }
+                    .controlSize(.small)
+            } else if !installed {
+                Button {
+                    session.pick(model)
+                    library.download(model)
+                } label: {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("\(model.name) herunterladen (\(model.sizeText))")
+                .accessibilityLabel("\(model.name) herunterladen")
+            }
             if installed {
-                Button { confirmDelete = true } label: {
+                Button { deleting = model.id } label: {
                     Image(systemName: "trash")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.muted)
@@ -544,7 +804,8 @@ private struct VoiceList: View {
                 }
                 .buttonStyle(.plain)
                 .help("\(model.name) vom Mac entfernen")
-                .confirmationDialog("\(model.name) entfernen?", isPresented: $confirmDelete) {
+                .confirmationDialog("\(model.name) entfernen?", isPresented: Binding(
+                    get: { deleting == model.id }, set: { if !$0 { deleting = nil } })) {
                     Button("Entfernen", role: .destructive) { library.delete(model) }
                 } message: {
                     Text("Die Modelldateien (\(model.sizeText)) werden gelöscht. Deine Aufnahmen bleiben, laden kannst du es jederzeit wieder.")

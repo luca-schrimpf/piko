@@ -9,9 +9,9 @@ enum VoiceoverTools {
     static let maxSegments = 60
     static let maxCharacters = 60_000
     /// Rough price of gpt-4o-mini-tts per minute of speech (USD), for the approval card and the cost counter.
-    static let openAIPerMinute = 0.015
+    nonisolated static let openAIPerMinute = 0.015
     /// Characters of German narration per minute, for estimates before anything is recorded.
-    static let charactersPerMinute = 900.0
+    nonisolated static let charactersPerMinute = 900.0
 
     static let specs: [ToolSpec] = [
         ToolSpec(name: name,
@@ -20,7 +20,11 @@ enum VoiceoverTools {
                  eines Erklärvideos oder Podcasts. Ein Abschnitt pro Szene ergibt je eine Datei; zurück kommen die Pfade und die Länge jeder Datei \
                  in Sekunden, damit du Szenen genau auf die Stimme schneiden kannst. Kostet Geld (OpenAI etwa 1–2 Cent pro Minute, \
                  ElevenLabs ein Credit pro Zeichen; Piko-Stimmen sind gratis); der Nutzer gibt es vorher frei. Schreib den Text so, wie er gesprochen werden soll \
-                 (Zahlen und Abkürzungen ausgeschrieben, keine Markdown-Zeichen, keine Regieanweisungen im Text).
+                 (Zahlen und Abkürzungen ausgeschrieben, keine Markdown-Zeichen). Regieanweisungen gehören in eckige Klammern direkt in den Text \
+                 und gelten für den folgenden Satz: [lacht], [kichert], [flüstert], [seufzt], [aufgeregt], [traurig], [ironisch], [nachdenklich] usw.; \
+                 Pausen als [Pause], [kurze Pause], [lange Pause] oder [Pause 2s]. Piko liest sie nicht vor, sondern setzt sie um (Qwen3-TTS und \
+                 ElevenLabs spielen sie, OpenAI nimmt sie als Anweisung, Pocket TTS und Supertonic machen nur die Pausen). Sparsam einsetzen, \
+                 etwa eine Anweisung alle paar Sätze, an den Stellen, wo sie wirklich wirkt.
                  """,
                  properties: [
                     "segments": ["type": "array", "description": "Abschnitte in Reihenfolge, 1 bis \(maxSegments); jeder wird eine eigene Datei",
@@ -33,10 +37,11 @@ enum VoiceoverTools {
                                            "additionalProperties": false]],
                     "folder": ["type": "string", "description": "Zielordner, relativ zu deinem Ordner (bei Coding-Agenten zum Projekt), z. B. „Doku/Sprecher“"],
                     "engine": ["type": "string", "enum": ["", "openai", "elevenlabs", "local"],
-                               "description": "Anbieter; leer = deine eingestellte Stimme, sonst OpenAI (günstig), sonst ElevenLabs; local = Piko-Stimmen auf dem Mac (gratis, Supertonic-3, 31 Sprachen)"],
-                    "voice": ["type": "string", "description": "OpenAI: Stimmenname (cedar, marin, onyx, ash, ballad …); ElevenLabs: Name oder ID einer Stimme aus dem Konto; Piko: „Weiblich 1“ bis „Weiblich 5“, „Männlich 1“ bis „Männlich 5“; leer = Standard"],
+                               "description": "Anbieter; leer = deine eingestellte Stimme, sonst OpenAI (günstig), sonst ElevenLabs; local = Piko-Stimmen auf dem Mac (gratis: Qwen3-TTS mit Emotionen nach Anweisung, Pocket TTS Deutsch/English mit 19 sehr natürlichen Stimmen, Supertonic-3 mit 31 Sprachen)"],
+                    "voice": ["type": "string", "description": "OpenAI: Stimmenname (cedar, marin, onyx, ash, ballad …); ElevenLabs: Name oder ID einer Stimme aus dem Konto; Piko: Qwen3-TTS Stimmdesign (deutsch ohne Akzent) „Lena“, „Sophie“, „Clara“ (Frauen), „Jonas“, „Felix“, „Thomas“ (Männer) oder „Eigene Stimme“ (klingt wie style), Qwen3-TTS „Ryan“, „Aiden“ …, Pocket TTS „Alba“, „Anna“, „Marius“, „Javert“, „George“ …, Supertonic „Weiblich 1“ bis „Männlich 5“; leer = Standard"],
                     "language": ["type": "string", "description": "Nur Piko-Stimmen: Sprache als Code (de, en, fr …); leer = erkennt Piko am Text"],
-                    "style": ["type": "string", "description": "Nur OpenAI: wie gesprochen wird, z. B. „Ruhiger, tiefer Doku-Erzähler, langsam, mit Pausen an Spannungsstellen“; leer = natürlich erzählend"],
+                    "style": ["type": "string", "description": "OpenAI und Qwen3-TTS (Piko): wie gesprochen wird, auch Emotionen; bei „Eigene Stimme“ (Stimmdesign) die Stimme selbst, z. B. „Deutsche Muttersprachlerin, Mitte 20, akzentfreies Hochdeutsch, begeistert“; sonst z. B. „Ruhiger, tiefer Doku-Erzähler, langsam, mit Pausen an Spannungsstellen“; leer = natürlich erzählend"],
+                    "emotional": ["type": "boolean", "description": "Mit Emotionen sprechen: OpenAI spielt die Gefühle des Textes, ElevenLabs nimmt Eleven v4 (Regieanweisungen in eckigen Klammern wirken dort besonders gut), Qwen3-TTS spielt die Gefühle (genauer über style), Pocket TTS spricht lebendiger; Supertonic kann das nicht. Weglassen = Einstellung des Nutzers"],
                  ],
                  needsApproval: false),
     ]
@@ -53,7 +58,9 @@ enum VoiceoverTools {
         return """
         Sprecher: Mit \(tool) sprichst du Text mit einer echten KI-Stimme als MP3 ein (OpenAI günstig, ElevenLabs am natürlichsten, Piko-Stimmen gratis auf dem Mac). \
         Teil den Text nach Szenen in Abschnitte; die zurückgegebenen Längen nimmst du als Szenenlängen. \
-        Nimm zuerst einen kurzen Abschnitt als Probe auf, wenn die Stimme noch nicht feststeht, und erst nach dem OK des Nutzers alles.
+        Nimm zuerst einen kurzen Abschnitt als Probe auf, wenn die Stimme noch nicht feststeht, und erst nach dem OK des Nutzers alles. \
+        Sprecherskripte schreibst du mit Regieanweisungen in eckigen Klammern im Fließtext, z. B. „[aufgeregt] Das glaubt ihr nicht! \
+        [Pause] [flüstert] Aber es stimmt.“ – auch wenn du ein Skript nur im Chat zeigst, damit der Nutzer es direkt einsprechen kann.
         """
     }
 
@@ -74,6 +81,8 @@ enum VoiceoverTools {
         /// Piko voices: the language to speak and the speed.
         var language = "de"
         var speed = 1.0
+        /// "Mit Emotionen sprechen".
+        var expressive = false
 
         var estimatedMinutes: Double { Double(characters) / VoiceoverTools.charactersPerMinute }
         var priceText: String {
@@ -135,7 +144,8 @@ enum VoiceoverTools {
         let voiceName: String
         switch engine {
         case .local:
-            (voice, voiceName) = try localVoice(voiceText, own: own)
+            (voice, voiceName) = try localVoice(voiceText, own: own,
+                                                language: LocalVoices.language(of: segments.map(\.text).joined(separator: " ")))
         case .elevenlabs:
             if catalog.elevenVoices.isEmpty { await catalog.loadElevenVoices() }
             let voices = catalog.elevenVoices
@@ -170,22 +180,31 @@ enum VoiceoverTools {
             voice = VoiceRef(engine: .openai, voice: id)
             voiceName = id
         }
-        let style = (args["style"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var style = (args["style"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let languageText = (args["language"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let language = Supertonic.languages.contains(languageText) ? languageText
             : agent.voiceStudio ? LocalVoiceStore.language(for: agent.id)
             : LocalVoices.language(of: segments.map(\.text).joined(separator: " "))
+        let expressive = args["emotional"] as? Bool ?? false
+        // Qwen voices in the studio: the studio's "Stimme beschreiben" unless the call brings its own.
+        let studioDescription = agent.voiceStudio ? LocalVoiceStore.voiceDescription(for: agent.id) : ""
+        if style.isEmpty, engine == .local { style = studioDescription }
+        let defaultStyleNow = expressive ? TTSClient.emotionalDirections : defaultStyle
         return Plan(segments: segments, folder: folder, voice: voice, voiceName: voiceName,
-                    style: style.isEmpty ? (engine == .openai ? defaultStyle : nil) : style, characters: characters,
-                    language: language, speed: agent.voiceStudio ? LocalVoiceStore.speed(for: agent.id) : 1)
+                    style: style.isEmpty ? (engine == .openai ? defaultStyleNow : nil) : style, characters: characters,
+                    language: language, speed: agent.voiceStudio ? LocalVoiceStore.speed(for: agent.id) : 1,
+                    expressive: expressive)
     }
 
-    /// A Piko voice by name ("Weiblich 3", "F3", "supertonic3/F3"), else the agent's own, else the first voice.
-    private static func localVoice(_ text: String, own: VoiceRef) throws -> (VoiceRef, String) {
+    /// A Piko voice by name ("Alba", "Weiblich 3", "F3", "pocket-de/alba"), else the agent's own, else the first
+    /// voice. Pocket TTS speaks one language per model, so a name is looked up in the model for the text's language first.
+    private static func localVoice(_ text: String, own: VoiceRef, language: String) throws -> (VoiceRef, String) {
         let store = LocalVoiceStore.shared
         store.refresh()
-        guard let model = store.installedModels.first else {
-            throw ToolError("Es ist noch keine Piko-Stimme geladen. Sag dem Nutzer, er soll im Voice-Studio Supertonic-3 herunterladen.")
+        let all = store.installedModels
+        let models = all.filter { $0.languages == [language] } + all.filter { $0.languages != [language] }
+        guard let model = models.first(where: { $0.languages.contains(language) }) ?? models.first else {
+            throw ToolError("Es ist noch keine Piko-Stimme geladen. Sag dem Nutzer, er soll im Voice-Studio unter Stimmen-Bibliothek eine herunterladen (z. B. Pocket TTS Deutsch).")
         }
         let wanted = text.split(separator: "/").last.map(String.init) ?? ""
         if wanted.isEmpty {
@@ -195,10 +214,13 @@ enum VoiceoverTools {
             let first = model.voices[0]
             return (VoiceRef(engine: .local, voice: first.id), first.name)
         }
-        let voices = store.installedModels.flatMap(\.voices)
+        if let full = LocalVoices.voice(text), text.contains("/"), store.installed.contains(full.model) {
+            return (VoiceRef(engine: .local, voice: full.id), full.name)
+        }
+        let voices = ([model] + models.filter { $0.id != model.id }).flatMap(\.voices)
         guard let match = voices.first(where: { $0.voiceID.caseInsensitiveCompare(wanted) == .orderedSame
             || $0.name.localizedCaseInsensitiveCompare(wanted) == .orderedSame }) else {
-            throw ToolError("Die Piko-Stimme „\(text)“ gibt es nicht. Vorhanden: " + voices.map(\.name).joined(separator: ", "))
+            throw ToolError("Die Piko-Stimme „\(text)“ gibt es nicht. Vorhanden: " + Array(Set(voices.map(\.name))).sorted().joined(separator: ", "))
         }
         return (VoiceRef(engine: .local, voice: match.id), match.name)
     }
@@ -223,7 +245,8 @@ enum VoiceoverTools {
         let engine = engineName(plan.voice.engine)
         let minutes = max(1, Int(plan.estimatedMinutes.rounded(.up)))
         let title = String(localized: "\(agentName) möchte eine Sprecheraufnahme machen")
-        let detail = String(localized: "\(plan.segments.count) Abschnitt(e), \(plan.characters) Zeichen (ca. \(minutes) Min.) · \(engine), Stimme \(plan.voiceName) · \(plan.priceText)")
+        var detail = String(localized: "\(plan.segments.count) Abschnitt(e), \(plan.characters) Zeichen (ca. \(minutes) Min.) · \(engine), Stimme \(plan.voiceName) · \(plan.priceText)")
+        if plan.expressive { detail += String(localized: " · mit Emotionen") }
         let preview = plan.segments.prefix(3).map { "\($0.name): \($0.text.prefix(220))" }.joined(separator: "\n\n")
         return (title, detail, preview)
     }
@@ -234,7 +257,7 @@ enum VoiceoverTools {
     static func record(_ plan: Plan, agent: Agent, progress: (String) -> Void) async throws -> (report: String, cost: Double, files: [URL]) {
         try FileManager.default.createDirectory(at: plan.folder, withIntermediateDirectories: true)
         let limit = switch plan.voice.engine {
-        case .elevenlabs: 4_500
+        case .elevenlabs: plan.expressive ? 2_500 : 4_500
         case .local: 100_000
         default: 3_500
         }
@@ -249,7 +272,8 @@ enum VoiceoverTools {
                 // Piko's own voices: one AAC file per segment, straight from the samples.
                 let file = plan.folder.appendingPathComponent(String(format: "%02d ", index + 1) + AgentRuntime.fileSafe(segment.name) + ".m4a")
                 let seconds = try await LocalSpeech.shared.record(segment.text, voice: plan.voice.voice, language: plan.language,
-                                                                  speed: plan.speed, to: file)
+                                                                  speed: plan.speed, expressive: plan.expressive,
+                                                                  instruction: plan.style, to: file)
                 files.append(file)
                 used += segment.text.count
                 total += seconds
@@ -263,7 +287,7 @@ enum VoiceoverTools {
                 let data = try await TTSClient.audio(for: piece, voice: plan.voice, instructions: plan.style,
                                                      previous: number > 0 ? pieces[number - 1] : nil,
                                                      next: number + 1 < pieces.count ? pieces[number + 1] : nil,
-                                                     timeout: 240)
+                                                     expressive: plan.expressive, timeout: 240)
                 // MP3 frames can simply follow each other; players and ffmpeg read the joined file as one.
                 audio.append(data)
             }
