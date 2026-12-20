@@ -1,0 +1,21 @@
+.settings-pane { gap: 0; min-height: 0; }
+.settings-nav { flex-wrap: wrap; flex: none; gap: 4px; padding: 7px 14px; border-bottom: 1px solid var(--hairline); }
+.settings-scroll { min-height: 0; overflow: auto; padding: 20px; }
+.settings-content { max-width: 680px; margin-inline: auto; }
+.settings-section { gap: 6px; margin-bottom: 22px; }
+.settings-section h2, .settings-section p { margin: 0; }
+.settings-section h2 { font-size: 13px; padding-inline: 4px; }
+.settings-section p { font-size: 12px; }
+.settings-card { padding: 10px 14px; }
+.settings-error { color: var(--error); }
+.settings-budget { align-items: flex-end; flex-wrap: wrap; }
+.settings-budget label { flex: 0 1 190px; }
+.settings-label { display: block; }
+.settings-fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+.settings-prices { border-collapse: collapse; width: 100%; }
+.settings-prices caption { text-align: left; color: var(--secondary); padding-bottom: 6px; }
+.settings-prices th, .settings-prices td { text-align: right; padding: 6px 0 6px 8px; }
+.settings-prices th:first-child { text-align: left; padding-left: 0; }
+.settings-prices tbody th { font-weight: normal; }
+.settings-prices tbody tr { border-top: 1px solid var(--hairline); }
+.settings-prices td { color: var(--secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }

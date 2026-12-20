@@ -1,0 +1,35 @@
+.model-picker { gap: 14px; color: var(--text); }
+.model-picker h2, .model-picker h3, .model-picker p { margin: 0; }
+.model-picker h2 { font-size: 17px; }
+.model-picker h3 { font-size: 15px; }
+.model-picker-wrap { flex-wrap: wrap; }
+.model-picker-tabs { align-self: flex-start; background: var(--card); padding: 2px; border: 1px solid var(--hairline); border-radius: 8px; gap: 2px; }
+.model-choice { background: var(--card); border: 1px solid var(--hairline); border-radius: 12px; color: var(--text); text-align: left; }
+button.model-choice { cursor: pointer; }
+button.model-choice:hover:not(:disabled), .model-card:hover { background: var(--raised-hover); }
+.model-choice[aria-pressed="true"], .model-card-selected { background: var(--raised); border-color: var(--accent); }
+.model-auto { width: 100%; padding: 12px; gap: 12px; }
+.model-auto .col { gap: 2px; }
+.model-auto .display { font-size: 15px; }
+.model-auto-icon { display: grid; place-items: center; flex: 0 0 32px; height: 32px; border-radius: 8px; background: var(--raised-hover); color: var(--secondary); }
+.model-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr)); gap: 10px; }
+.model-card { position: relative; }
+.model-card-button { padding: 13px; width: 100%; height: 100%; background: transparent; border: 0; border-radius: inherit; text-align: left; cursor: pointer; gap: 8px; }
+.model-card-button:disabled { cursor: default; }
+.model-card:has(.model-version) .model-card-title { padding-right: 60px; }
+.model-card-title { min-height: 28px; }
+.model-card-title .display { font-size: 16px; }
+.model-card-blurb { flex: 1; min-height: 2.5em; }
+.model-version { position: absolute; top: 13px; right: 12px; width: 56px; height: 26px; padding: 0 4px; background: var(--raised-hover); }
+.model-ratings { gap: 8px; }
+.model-rating { color: var(--muted); display: inline-flex; gap: 3px; align-items: center; }
+.model-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--raised-hover); }
+.model-dot.filled { background: var(--secondary); }
+.model-price, .model-effort p, .model-current { font-size: 12px; }
+.model-problem { color: var(--error); }
+.model-effort { padding-top: 12px; border-top: 1px solid var(--hairline); }
+.model-effort-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.model-effort-grid button { align-items: center; justify-content: center; padding: 6px 2px; min-height: 54px; gap: 2px; text-align: center; }
+.model-drop { display: grid; place-items: end center; height: 21px; color: var(--muted); }
+[aria-pressed="true"] > .model-drop { color: var(--accent); }
+.model-picker :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

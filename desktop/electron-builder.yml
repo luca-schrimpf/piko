@@ -1,0 +1,78 @@
+appId: de.piko.app
+productName: Piko
+copyright: Luca Schrimpf
+directories:
+  buildResources: resources
+  output: dist
+files:
+  - out/**
+  - package.json
+  - "!**/*.map"
+asar: true
+asarUnpack:
+  - node_modules/onnxruntime-node/**
+extraResources:
+  - from: resources/video-styles
+    to: video-styles
+  - from: resources/icon.png
+    to: icon.png
+npmRebuild: false
+
+publish:
+  provider: github
+  owner: luca-schrimpf
+  repo: piko
+  releaseType: release
+
+win:
+  icon: resources/icon.png
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+  # One installer that contains x64 and arm64 and picks the right one (Windows 11 ARM VMs, Surface, Snapdragon).
+  artifactName: Piko-Setup-${version}.${ext}
+  extraResources:
+    - from: resources/bin/win32-${arch}
+      to: bin
+  # Unsigned: Windows SmartScreen shows a warning on first start (see README).
+
+nsis:
+  oneClick: true
+  buildUniversalInstaller: true
+  perMachine: false
+  allowElevation: false
+  runAfterFinish: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Piko
+  deleteAppDataOnUninstall: false
+
+mac:
+  # Native representations from Piko/Assets.xcassets/AppIcon.appiconset.
+  icon: resources/Piko.icns
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  artifactName: Piko-${version}-${arch}.${ext}
+  extraResources:
+    - from: resources/bin/darwin-${arch}
+      to: bin
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: resources/entitlements.mac.plist
+  entitlementsInherit: resources/entitlements.mac.plist
+  # No Apple Developer certificate yet: ad-hoc signature ("-"); first start needs right-click > Open (see README). Auto-update on the Mac needs a Developer ID.
+  identity: "-"
+  extendInfo:
+    NSMicrophoneUsageDescription: Piko nutzt das Mikrofon, damit du Nachrichten diktieren kannst.
+    NSAppleEventsUsageDescription: Piko steuert auf deinen Wunsch andere Apps, z. B. Musik oder Mail.
+    NSCalendarsFullAccessUsageDescription: Piko legt auf deinen Wunsch Termine an und schaut in deinen Kalender.
+    NSRemindersFullAccessUsageDescription: Piko legt auf deinen Wunsch Erinnerungen an und hakt sie ab.
+    NSCalendarsUsageDescription: Piko legt auf deinen Wunsch Termine an und schaut in deinen Kalender.
+    NSRemindersUsageDescription: Piko legt auf deinen Wunsch Erinnerungen an und hakt sie ab.
+
+dmg:
+  title: Piko ${version}

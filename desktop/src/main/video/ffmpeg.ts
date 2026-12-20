@@ -1,0 +1,120 @@
+import { mkdirSync, existsSync, readdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { isMac, isWin, run, which } from '../platform'
+import { mtime } from './paths'
+
+// Everything the Swift app does with AVFoundation (length, export, trimming, frames, audio) runs through ffmpeg here.
+// ffmpeg and yt-dlp come with the app (resources/bin, module F) or from PATH.
+
+export const ffmpegPath = (): string | null => which('ffmpeg', { bundled: true })
+export const ytDlpPath = (): string | null => which('yt-dlp', { bundled: true })
+
+export function needFfmpeg(): string {
+  const p = ffmpegPath()
+  if (!p) {
+    throw new Error(isWin
+      ? 'Piko findet ffmpeg nicht. Es kommt normalerweise mit Piko mit; sonst mit „winget install Gyan.FFmpeg“ installieren und Piko neu starten.'
+      : isMac ? 'Piko findet ffmpeg nicht. Es kommt normalerweise mit Piko mit; sonst im Terminal mit „brew install ffmpeg“ installieren.'
+        : 'Piko findet ffmpeg nicht. Bitte ffmpeg installieren.')
+  }
+  return p
+}
+
+export interface Probe { duration: number; hasVideo: boolean; hasAudio: boolean; width: number; height: number }
+
+/** Reads length and streams from ffmpeg's own report (no ffprobe needed). */
+export async function probe(file: string): Promise<Probe | null> {
+  const ff = ffmpegPath()
+  if (!ff || !existsSync(file)) return null
+  const r = await run(ff, ['-hide_banner', '-i', file], { timeoutMs: 30_000 }).catch(() => null)
+  if (!r) return null
+  const text = r.stderr
+  const d = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(text)
+  const duration = d ? Number(d[1]) * 3600 + Number(d[2]) * 60 + Number(d[3]) : 0
+  const video = /Stream #[^\n]*Video:[^\n]*?(\d{2,5})x(\d{2,5})/.exec(text)
+  // Rotated phone videos: ffmpeg reports the stored size and "rotate"/displaymatrix separately.
+  const rotated = /rotate\s*:\s*-?(90|270)|rotation of -?(90|270)/.test(text)
+  let width = video ? Number(video[1]) : 0, height = video ? Number(video[2]) : 0
+  if (rotated) [width, height] = [height, width]
+  return { duration, hasVideo: !!video, hasAudio: /Stream #[^\n]*Audio:/.test(text), width, height }
+}
+
+export async function duration(file: string): Promise<number | null> {
+  const p = await probe(file)
+  return p && p.duration > 0 ? p.duration : null
+}
+
+async function ffmpeg(args: string[], opts: { timeoutMs?: number; signal?: AbortSignal; loglevel?: string } = {}): Promise<string> {
+  const ff = needFfmpeg()
+  const r = await run(ff, ['-hide_banner', '-loglevel', opts.loglevel ?? 'error', '-y', ...args], { timeoutMs: opts.timeoutMs ?? 600_000, signal: opts.signal })
+  if (r.code !== 0) throw new Error(r.timedOut ? 'ffmpeg hat zu lange gebraucht.' : (r.stderr.trim().split('\n').pop() || 'ffmpeg ist fehlgeschlagen.'))
+  return r.stderr
+}
+
+/** The first `seconds` of a video, copied without re-encoding (AVAssetExportPresetPassthrough). */
+export async function trimStart(input: string, seconds: number, output: string): Promise<void> {
+  mkdirSync(dirname(output), { recursive: true })
+  try {
+    await ffmpeg(['-i', input, '-t', String(seconds), '-c', 'copy', '-movflags', '+faststart', output])
+  } catch {
+    // Some sources cut badly without re-encoding.
+    await ffmpeg(['-i', input, '-t', String(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'aac', output])
+  }
+}
+
+/** The sound track as 16 kHz mono WAV (for transcription). */
+export async function extractAudio(input: string, output: string, signal?: AbortSignal): Promise<void> {
+  await ffmpeg(['-i', input, '-vn', '-ac', '1', '-ar', '16000', output], { signal })
+}
+
+/** One frame about `at` seconds in, longest side `maxSide`. */
+export async function frameAt(input: string, at: number, output: string, maxSide = 480): Promise<void> {
+  const scale = `scale='if(gt(iw,ih),min(${maxSide},iw),-2)':'if(gt(iw,ih),-2,min(${maxSide},ih))'`
+  await ffmpeg(['-ss', String(at), '-i', input, '-frames:v', '1', '-vf', scale, '-q:v', '4', output], { timeoutMs: 60_000 })
+}
+
+/** A cached thumbnail in the temp folder (the gallery tiles, the studio slots). */
+export async function thumbnail(video: string, maxSide = 480): Promise<string | null> {
+  if (!ffmpegPath() || !existsSync(video)) return null
+  const dir = join(tmpdir(), 'piko-thumbs')
+  mkdirSync(dir, { recursive: true })
+  const key = createHash('sha1').update(`${video}|${mtime(video)}|${maxSide}`).digest('hex').slice(0, 20)
+  const out = join(dir, key + '.jpg')
+  if (existsSync(out)) return out
+  const len = (await duration(video)) ?? 0
+  try { await frameAt(video, len > 2 ? 1 : 0, out, maxSide) } catch { return null }
+  return existsSync(out) ? out : null
+}
+
+export interface KeyFrame { time: number; path: string }
+
+/**
+ * Key frames like VideoTools.keyFrames: sample about 240 looks, keep a frame when the picture changes (scene cut,
+ * new text) or after a while without change, then thin out evenly to `maxFrames`.
+ */
+export async function keyFrames(input: string, len: number, dir: string, opts: { maxFrames: number; side: number; signal?: AbortSignal }): Promise<KeyFrame[]> {
+  mkdirSync(dir, { recursive: true })
+  const step = Math.max(0.5, len / 240)
+  const maxGap = Math.max(4, len / opts.maxFrames)
+  const scale = `scale='if(gt(iw,ih),min(${opts.side},iw),-2)':'if(gt(iw,ih),-2,min(${opts.side},ih))'`
+  // fps= samples, select= keeps changes (scene score) or a frame after maxGap seconds, showinfo prints the times.
+  const select = `select='isnan(prev_selected_t)+gt(scene\\,0.12)+gte(t-prev_selected_t\\,${maxGap.toFixed(2)})'`
+  const log = await ffmpeg(['-i', input, '-vf', `fps=1/${step.toFixed(3)},${select},showinfo,${scale}`,
+    '-vsync', 'vfr', '-q:v', '5', join(dir, 'f%04d.jpg')], { signal: opts.signal, timeoutMs: 900_000, loglevel: 'info' })
+  const times = [...log.matchAll(/pts_time:\s*([\d.]+)/g)].map((m) => Number(m[1]))
+  const files = readdirSync(dir).filter((f) => /^f\d{4}\.jpg$/.test(f)).sort()
+  let frames = files.map((f, i) => ({ time: times[i] ?? i * step, path: join(dir, f) }))
+  if (frames.length > opts.maxFrames) {
+    const stride = frames.length / opts.maxFrames
+    frames = Array.from({ length: opts.maxFrames }, (_, i) => frames[Math.floor(i * stride)])
+  }
+  return frames
+}
+
+export function clock(seconds: number): string {
+  const total = Math.floor(seconds)
+  const h = Math.floor(total / 3600), m = Math.floor(total / 60) % 60, s = total % 60
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${Math.floor(total / 60)}:${String(s).padStart(2, '0')}`
+}

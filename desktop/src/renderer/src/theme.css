@@ -1,0 +1,130 @@
+/* Piko's palette (Piko/Design/Theme.swift). Calm, attentive, a little playful; a desk in the evening.
+   One graphite ramp for every surface, three text roles, one warm "lamp light" accent used rarely.
+   No glass, no shadows for depth: surface steps and hairlines. */
+:root {
+  --bg: #0E0E0F;          /* window ground and the rail */
+  --panel: #151516;       /* panels */
+  --card: #1B1B1D;        /* cards inside a panel */
+  --raised: #232325;      /* inputs, active rows, secondary buttons */
+  --raised-hover: #2A2A2D;
+  --hairline: rgba(237, 237, 237, 0.08);
+
+  --text: #EDEDED;
+  --secondary: #A1A1A6;
+  --muted: #85858B;
+  --ink: #151516;         /* dark text on light fills */
+  --primary-fill: #EDEDED;
+
+  --accent: #E8A549;      /* lamp light: selection, the primary action, the one figure that matters */
+
+  --ready: #4CC38A;
+  --waiting: #E0795B;
+  --thinking: #A1A1A6;
+  --error: #E5484D;
+  --claude: #D97757;
+
+  --r-control: 8px;
+  --r-card: 12px;
+  --r-panel: 16px;
+
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 180ms;
+  --t-enter: 360ms;
+
+  /* SF Rounded on the Mac, Segoe UI Variable on Windows. */
+  --font-display: ui-rounded, "SF Pro Rounded", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-text: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+
+  /* Height of the drag area at the top (Windows: native buttons overlay at the right). */
+  --titlebar: 40px;
+
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: var(--bg); color: var(--text); font: 13px/1.45 var(--font-text);
+  -webkit-font-smoothing: antialiased; overflow: hidden; user-select: none;
+}
+input, textarea, [contenteditable], .selectable { user-select: text; }
+button, input, textarea, select { font: inherit; color: inherit; }
+a { color: var(--accent); }
+::selection { background: rgba(232, 165, 73, 0.35); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--raised); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+.display { font-family: var(--font-display); font-weight: 500; }
+.figure { font-variant-numeric: tabular-nums; }
+.secondary { color: var(--secondary); }
+.muted { color: var(--muted); }
+
+.drag { -webkit-app-region: drag; }
+.no-drag { -webkit-app-region: no-drag; }
+
+/* Surfaces */
+.panel { background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-panel); overflow: hidden; }
+.card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); }
+.raised { background: var(--raised); border: 1px solid var(--hairline); }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px;
+  border-radius: var(--r-control); border: 1px solid var(--hairline); background: var(--raised); cursor: default;
+  transition: background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); white-space: nowrap;
+}
+.btn:hover:not(:disabled) { background: var(--raised-hover); }
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn:disabled { opacity: 0.45; }
+.btn.primary { background: var(--primary-fill); color: var(--ink); border-color: transparent; font-weight: 500; }
+.btn.primary:hover:not(:disabled) { background: #fff; }
+.btn.accent { background: var(--accent); color: var(--ink); border-color: transparent; font-weight: 500; }
+.btn.ghost { background: transparent; border-color: transparent; }
+.btn.ghost:hover:not(:disabled) { background: var(--raised); }
+.btn.danger { color: var(--error); }
+.btn.icon { width: 30px; padding: 0; }
+.btn.small { height: 24px; padding: 0 8px; font-size: 12px; }
+
+/* Inputs */
+.field {
+  height: 32px; padding: 0 10px; border-radius: var(--r-control); border: 1px solid var(--hairline);
+  background: var(--raised); outline: none; width: 100%;
+}
+textarea.field { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.45; }
+.field:focus { border-color: rgba(232, 165, 73, 0.5); }
+.label { font-size: 12px; color: var(--secondary); margin-bottom: 4px; display: block; }
+
+/* Toggle */
+.toggle { position: relative; width: 32px; height: 18px; border-radius: 9px; background: var(--raised-hover); border: 1px solid var(--hairline);
+  transition: background var(--t-fast) var(--ease); flex: none; }
+.toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--secondary);
+  transition: transform var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
+.toggle.on { background: var(--accent); }
+.toggle.on::after { transform: translateX(14px); background: var(--ink); }
+
+/* Modal */
+.backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 50;
+  animation: fade var(--t-fast) var(--ease); }
+.sheet { background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-panel); max-height: 86vh; overflow: auto;
+  animation: rise var(--t-enter) var(--ease); }
+@keyframes fade { from { opacity: 0 } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px) scale(0.99) } }
+
+/* Rows */
+.row { display: flex; align-items: center; gap: 8px; }
+.col { display: flex; flex-direction: column; gap: 8px; }
+.grow { flex: 1; min-width: 0; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; transition: background var(--t-fast) var(--ease); }
+.list-row:hover { background: var(--card); }
+.list-row.active { background: var(--raised); }
+
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--raised);
+  border: 1px solid var(--hairline); font-size: 12px; color: var(--secondary); }
+
+@media (prefers-reduced-motion: reduce) { * { animation-duration: 0ms !important; transition-duration: 0ms !important; } }
+
+@keyframes spin { to { transform: rotate(360deg) } }
+@keyframes pulse { 50% { opacity: 0.45 } }
