@@ -17,14 +17,149 @@
 .tiktok-summary > div + div { border-top: 1px solid var(--hairline); }
 .tiktok-summary dt { color: var(--muted); }
 .tiktok-summary dd { margin: 0; overflow-wrap: anywhere; }
-.tiktok-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 12px; }
-.tiktok-tile { overflow: hidden; padding: 0; text-align: left; cursor: pointer; }
-.tiktok-tile:hover, .tiktok-tile:focus-visible { border-color: var(--accent); }
-.tiktok-tile-image { aspect-ratio: 4 / 5; display: grid; place-items: center; color: var(--muted); background: var(--raised); }
-.tiktok-tile-image img { width: 100%; height: 100%; object-fit: cover; }
-.tiktok-tile-label { padding: 10px; }
-.tiktok-next { min-height: 150px; display: grid; place-content: center; justify-items: center; gap: 8px; }
+.tiktok-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr)); gap: 14px; align-items: start; }
+.tiktok-tile { position: relative; overflow: hidden; padding: 0; text-align: left; transition: border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
+.tiktok-tile:hover, .tiktok-tile:focus-within { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+.tiktok-tile-open { display: flex; flex-direction: column; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tiktok-tile-image { position: relative; aspect-ratio: 4 / 5; display: grid; place-items: center; color: var(--muted); background: var(--raised); overflow: hidden; }
+.tiktok-tile.portrait .tiktok-tile-image { aspect-ratio: 9 / 16; }
+.tiktok-tile-image img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.4s var(--ease); }
+.tiktok-tile:hover .tiktok-tile-image img { transform: scale(1.03); }
+.tiktok-tile-play { position: absolute; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; color: #fff;
+  background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(6px); opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.tiktok-tile:hover .tiktok-tile-play { opacity: 1; }
+.tiktok-tile-status { position: absolute; left: 8px; bottom: 8px; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 500;
+  background: rgba(0, 0, 0, 0.6); color: #fff; backdrop-filter: blur(6px); }
+.tiktok-tile-status.open { background: var(--accent); color: var(--ink); }
+.tiktok-tile-status.ready::before { content: '✓ '; color: var(--ready); }
+.tiktok-tile-label { padding: 10px 12px 12px; gap: 2px; }
+.tiktok-tile-more { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border-radius: 15px; border: 0; display: grid; place-items: center;
+  color: #fff; background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(6px); cursor: pointer; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.tiktok-tile:hover .tiktok-tile-more, .tiktok-tile-more:focus-visible { opacity: 1; }
+.tiktok-next { min-height: 150px; align-self: stretch; display: grid; place-content: center; justify-items: center; gap: 8px; border-style: dashed; cursor: pointer; color: var(--secondary); }
+.tiktok-next:hover { border-color: var(--accent); color: var(--text); }
 .tiktok-style-preview, .tiktok-video { display: block; max-width: 100%; max-height: 480px; border-radius: var(--r-card); background: var(--raised); align-self: flex-start; }
 .tiktok-reference { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r-control); }
 .tiktok-script { white-space: pre-wrap; user-select: text; }
 .tiktok-spinner { animation: spin 1s linear infinite; }
+
+/* Setup (TikTokSetupView.swift) */
+.tiktok-stepline { padding: 10px 20px; border-bottom: 1px solid var(--hairline); flex: none; gap: 12px; }
+.tiktok-stepbar { display: flex; gap: 4px; width: 220px; }
+.tiktok-stepbar button { flex: 1; border: 0; background: none; padding: 8px 0; cursor: pointer; }
+.tiktok-stepbar button:disabled { cursor: default; }
+.tiktok-stepbar span { display: block; height: 4px; border-radius: 2px; background: var(--raised); transition: background var(--t-fast) var(--ease); }
+.tiktok-stepbar span.done { background: color-mix(in srgb, var(--secondary) 60%, transparent); }
+.tiktok-stepbar span.now { background: var(--accent); }
+.tiktok-step { max-width: 744px; margin-inline: auto; padding: 28px 32px; gap: 16px; animation: tiktok-in var(--t-enter) var(--ease); }
+.tiktok-step.wide { max-width: none; }
+.tiktok-step p { margin: 0; }
+@keyframes tiktok-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tiktok-step { animation: none; } }
+.tiktok-question { font: 500 24px/1.2 var(--font-display); margin: 0; }
+.tiktok-figure { font-variant-numeric: tabular-nums; font-size: 11px; }
+.tiktok-problem { color: var(--error); font-size: 12px; margin: 0; }
+.tiktok-rowlabel { font-size: 12px; font-weight: 500; width: 44px; flex: none; }
+.tiktok-select { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 14px; gap: 10px; cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); outline: none; }
+.tiktok-select:not(.static):not(.off):hover { background: var(--raised); }
+.tiktok-select:not(.static):not(.off):active { transform: scale(0.99); }
+.tiktok-select:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 50%, transparent); }
+.tiktok-select.on { border: 1.5px solid var(--accent); padding: 13.5px; }
+.tiktok-select.static { cursor: default; }
+.tiktok-select.off { opacity: 0.5; cursor: default; }
+.tiktok-provider { padding: 12px; }
+.tiktok-provider.on { padding: 11.5px; }
+.tiktok-twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tiktok-bigfield { font: 16px/1.45 var(--font-text); color: var(--text); background: var(--raised); border: 1px solid var(--hairline);
+  border-radius: 10px; padding: 14px; resize: vertical; outline: none; min-height: 64px; }
+.tiktok-bigfield:focus { border-color: color-mix(in srgb, var(--text) 25%, transparent); }
+.tiktok-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tiktok-chips button { font: inherit; font-size: 13px; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--hairline);
+  background: var(--card); color: var(--secondary); cursor: pointer; transition: background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
+.tiktok-chips button:hover { background: var(--raised); }
+.tiktok-chips button:active { transform: scale(0.97); }
+.tiktok-chips button.on { background: var(--raised-hover); color: var(--text); }
+.tiktok-refine { gap: 10px; margin-top: 6px; }
+.tiktok-proposal { padding: 14px; gap: 10px; border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.tiktok-proposal ul { margin: 0; padding-left: 18px; font-size: 12px; display: grid; gap: 4px; }
+.tiktok-language { display: flex; align-items: center; gap: 14px; width: 100%; height: 64px; padding: 0 16px; font: inherit; color: var(--text);
+  background: var(--raised); border: 1px solid var(--hairline); border-radius: var(--r-card); cursor: pointer; text-align: left; }
+.tiktok-language:hover { background: var(--raised-hover); }
+.tiktok-popover { position: absolute; top: 70px; left: 0; width: 400px; height: 420px; z-index: 20; background: var(--card);
+  border: 1px solid var(--hairline); border-radius: var(--r-card); overflow: hidden; }
+.tiktok-search { flex: 1; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 14px; }
+.tiktok-popover-list { overflow: auto; padding: 6px; gap: 2px; flex: 1; }
+.tiktok-popover-list button { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 10px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); font: inherit; cursor: pointer; text-align: left; flex: none; }
+.tiktok-popover-list button:hover, .tiktok-popover-list button.on { background: var(--raised); }
+.tiktok-progress { flex: 1; height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
+.tiktok-progress span { display: block; height: 100%; background: var(--accent); transition: width 0.6s var(--ease); }
+.tiktok-styles { display: grid; gap: 16px 12px; align-items: start; }
+.tiktok-styles.portrait { grid-template-columns: repeat(auto-fill, minmax(120px, 170px)); }
+.tiktok-styles.landscape { grid-template-columns: repeat(auto-fill, minmax(210px, 300px)); }
+.tiktok-style { display: flex; flex-direction: column; gap: 8px; padding: 0; border: 0; background: none; color: var(--text); font: inherit;
+  text-align: left; cursor: pointer; min-width: 0; transition: transform var(--t-fast) var(--ease); }
+.tiktok-style:active { transform: scale(0.98); }
+.tiktok-style-frame { position: relative; display: block; width: 100%; border-radius: 10px; overflow: hidden; background: var(--raised);
+  border: 1px solid var(--hairline); transition: border-color var(--t-fast) var(--ease); }
+.tiktok-style.on .tiktok-style-frame { border: 2px solid var(--accent); }
+.tiktok-style:hover .tiktok-style-frame { border-color: color-mix(in srgb, var(--text) 30%, transparent); }
+.tiktok-style.on:hover .tiktok-style-frame { border-color: var(--accent); }
+.tiktok-style-frame canvas, .tiktok-style-frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity var(--t-fast) var(--ease); }
+.tiktok-check { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: var(--ink);
+  display: grid; place-items: center; }
+.tiktok-twolines { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tiktok-references { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 180px)); gap: 12px; }
+.tiktok-reftile { position: relative; height: 140px; border-radius: 10px; overflow: hidden; border: 1px solid var(--hairline); background: var(--raised); }
+.tiktok-reftile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tiktok-reftile button { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 11px; border: 0; cursor: pointer;
+  background: color-mix(in srgb, var(--bg) 80%, transparent); color: var(--text); display: grid; place-items: center; }
+.tiktok-addtile { height: 140px; border-radius: 10px; border: 1px dashed var(--hairline); background: var(--card); color: var(--secondary); font: inherit;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
+.tiktok-addtile:hover, .tiktok-addtile.on { background: var(--raised); color: var(--text); border-color: color-mix(in srgb, var(--text) 40%, transparent); }
+.tiktok-number { width: 56px; height: 30px; text-align: center; font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tiktok-round { width: 36px; height: 36px; border-radius: 18px; border: 1px solid var(--hairline); background: var(--raised); color: var(--text);
+  display: grid; place-items: center; cursor: pointer; }
+.tiktok-round:hover { background: var(--raised-hover); }
+.tiktok-slider { max-width: 460px; width: 100%; accent-color: var(--accent); }
+.tiktok-logo { width: 36px; height: 36px; border-radius: 8px; background: var(--raised); display: grid; place-items: center; flex: none; color: var(--text); }
+.tiktok-logo.big { width: 40px; height: 40px; border-radius: 10px; }
+.tiktok-badge { font-size: 11px; font-weight: 500; color: var(--ink); background: var(--accent); border-radius: 10px; padding: 0 7px; height: 20px; line-height: 20px; }
+.tiktok-badge.outline { font-size: 10px; color: var(--accent); background: none; border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); height: 17px; line-height: 15px; padding: 0 6px; }
+.tiktok-usage { gap: 6px; font-size: 11px; color: var(--muted); flex: none; }
+.tiktok-usage .bars { display: inline-flex; gap: 2px; align-items: flex-end; }
+.tiktok-usage .bars span { width: 3px; height: 10px; border-radius: 1px; background: var(--raised-hover); }
+.tiktok-usage .bars span.on.l1, .tiktok-usage .bars span.on.l2 { background: var(--ready); }
+.tiktok-usage .bars span.on.l3 { background: var(--accent); }
+.tiktok-usage .bars span.on.l4 { background: var(--waiting); }
+.tiktok-modelrow { display: flex; align-items: center; gap: 12px; padding: 9px 12px; width: 100%; border-radius: 10px; font: inherit; color: var(--text);
+  background: var(--card); border: 1px solid var(--hairline); cursor: pointer; text-align: left; transition: background var(--t-fast) var(--ease); }
+.tiktok-modelrow:hover { background: color-mix(in srgb, var(--raised) 60%, var(--card)); }
+.tiktok-modelrow.on { background: var(--raised); border-color: color-mix(in srgb, var(--accent) 80%, transparent); }
+.tiktok-footer { gap: 8px; }
+.tiktok-subhead { font-size: 13px; font-weight: 500; margin: 0; }
+.tiktok-track { gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--raised); font-size: 13px; }
+.tiktok-track button { border: 0; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.tiktok-track button:hover { color: var(--text); }
+
+/* A helper asks something: the one thing on the page that must not be missed. */
+.tiktok-attention { gap: 10px; padding: 14px; border-radius: 14px; border: 1.5px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent); scroll-margin-top: 12px; }
+.tiktok-attention-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+.tiktok-paused { opacity: 0.85; }
+.tiktok-working { gap: 10px; }
+.tiktok-left { font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tiktok-progress-wide { width: 100%; }
+
+.tiktok-caption-plain { display: flex; align-items: center; justify-content: center; }
+.tiktok-caption-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* The finished video with its feedback beside it. */
+.tiktok-review { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.tiktok-review .tiktok-video { flex: 0 1 auto; }
+.tiktok-feedback { flex: 1 1 260px; max-width: 380px; gap: 12px; padding: 16px; }
+.tiktok-points { list-style: none; margin: 0; padding: 0; gap: 4px; }
+.tiktok-points li { gap: 8px; padding: 7px 10px; border-radius: 8px; background: var(--raised); font-size: 13px; }
+.tiktok-points button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 2px; }
+.tiktok-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; align-self: flex-start; }

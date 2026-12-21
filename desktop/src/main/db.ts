@@ -48,7 +48,7 @@ export const folders = {
   },
   patch(id: string, p: Partial<AgentFolder>): AgentFolder | null { const f = folders.get(id); return f ? folders.put({ ...f, ...p, id }) : null },
   delete(id: string): void {
-    // Agents in it stay, outside any folder (deleteRule: .nullify).
+    // Agents still in it stay, outside any folder (deleteRule: .nullify). The sidebar deletes them first (removal.ts).
     for (const a of agents.list().filter((a) => a.folderId === id)) agents.put({ ...a, folderId: null })
     db.prepare('DELETE FROM folders WHERE id = ?').run(id)
     changed('folders', id)
@@ -153,12 +153,10 @@ export function registerDatabase(): void {
   handle('db.agents.get', (id) => agents.get(id))
   handle('db.agents.put', (a) => agents.put(a))
   handle('db.agents.patch', (id, p) => agents.patch(id, p))
-  handle('db.agents.delete', (id) => agents.delete(id))
   handle('db.agents.spentThisMonth', (id) => agents.spentThisMonth(id))
   handle('db.folders.list', () => folders.list())
   handle('db.folders.put', (f) => folders.put(f))
   handle('db.folders.patch', (id, p) => folders.patch(id, p))
-  handle('db.folders.delete', (id) => folders.delete(id))
   handle('db.chats.list', (id) => chats.list(id))
   handle('db.chats.get', (id) => chats.get(id))
   handle('db.chats.put', (c) => chats.put(c))

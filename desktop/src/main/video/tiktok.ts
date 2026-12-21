@@ -4,8 +4,8 @@ import { basename, extname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { newAgent, newFolder, type Agent, type AgentFolder } from '@shared/models'
 import {
-  type AIAccess, type TikTokProject, TIKTOK_FILE, TIKTOK_LEAD_NAME, TIKTOK_REFERENCES, TIKTOK_SUMMARY, findLanguage, findStyle,
-  formatLabel, isKnownModel, languageCode, lengthText, normalizeProject, projectSummary, providerOf, recommendedStory,
+  type AIAccess, type TikTokProject, MUSIC_FOLDER, TIKTOK_FILE, TIKTOK_LEAD_NAME, TIKTOK_REFERENCES, TIKTOK_SUMMARY, findLanguage, findStyle,
+  formatLabel, isAbo, isKnownModel, languageCode, lengthText, normalizeProject, projectSummary, providerOf, recommendedStory,
   recommendedVideo, storyText, styleText, tiktokModel, videoText, STYLE_SOURCES, SUBSCRIPTION_PREFIX
 } from '@shared/api/video'
 import { agents, folders } from '../db'
@@ -89,6 +89,17 @@ export function addReference(folder: AgentFolder, source: string): string {
   return `${TIKTOK_REFERENCES}/${basename(target)}`
 }
 
+export function addMusic(folder: AgentFolder, source: string): string {
+  const dir = join(folderRoot(folder), MUSIC_FOLDER)
+  mkdirSync(dir, { recursive: true })
+  const ext = extname(source) || '.mp3'
+  const base = basename(source, extname(source))
+  let target = join(dir, base + ext), n = 2
+  while (existsSync(target)) target = join(dir, `${base} ${n++}${ext}`)
+  copyFileSync(source, target)
+  return `${MUSIC_FOLDER}/${basename(target)}`
+}
+
 export function removeReference(folder: AgentFolder, relative: string): void {
   rmSync(join(folderRoot(folder), ...relative.split('/')), { force: true })
 }
@@ -98,18 +109,20 @@ export function removeReference(folder: AgentFolder, relative: string): void {
 const hasKey = (provider: 'anthropic' | 'openai'): boolean =>
   (provider === 'anthropic' ? ['anthropic', 'anthropicAPIKey'] : ['openai', 'openAIAPIKey']).some((a) => !!getSecret(a))
 
-function codexLoggedIn(): boolean {
+/** How Codex is signed in: with a ChatGPT account (tokens, the subscription) and/or an API key. */
+function codexLogin(): { chatgpt: boolean; key: boolean } {
   const base = process.env.CODEX_HOME || join(homedir(), '.codex')
   try {
     const json = JSON.parse(readFileSync(join(base, 'auth.json'), 'utf8')) as { OPENAI_API_KEY?: string; tokens?: Record<string, unknown> }
     const t = json.tokens
-    return !!(t && (t.refresh_token || t.access_token || t.id_token)) || !!json.OPENAI_API_KEY?.trim()
-  } catch { return false }
+    return { chatgpt: !!(t && (t.refresh_token || t.access_token || t.id_token)), key: !!json.OPENAI_API_KEY?.trim() }
+  } catch { return { chatgpt: false, key: false } }
 }
 
 export function access(): AIAccess {
   const codexInstalled = !!which('codex')
-  return { claudeCode: !!which('claude'), codexInstalled, codex: codexInstalled && codexLoggedIn(), anthropicKey: hasKey('anthropic'), openaiKey: hasKey('openai') }
+  const login = codexInstalled ? codexLogin() : { chatgpt: false, key: false }
+  return { claudeCode: !!which('claude'), codexInstalled, codex: login.chatgpt || login.key, chatgpt: login.chatgpt, anthropicKey: hasKey('anthropic'), openaiKey: hasKey('openai') }
 }
 
 // MARK: Regie
@@ -165,12 +178,16 @@ export function completeSetup(leadId: string, draft: TikTokProject, removed: str
       !filename.includes('\\') && extra === undefined && !project.referenceImages.includes(path)) {
       removeReference(folder, path)
     }
+    if (directory === MUSIC_FOLDER && filename && filename !== '.' && filename !== '..' &&
+      !filename.includes('\\') && extra === undefined && !project.musicTracks.includes(path)) {
+      removeReference(folder, path)
+    }
   }
   const patch: Partial<Agent> = { systemPrompt: leadPrompt(project) }
   // Regie itself writes the stories: it runs on the chosen text model.
   if (isKnownModel(project.storyModel) && lead.modelID !== project.storyModel) {
     patch.modelID = project.storyModel
-    patch.webSearch = providerOf(project.storyModel) === 'claudeCode'
+    patch.webSearch = isAbo(project.storyModel)
   }
   // The project's voice for the lead ("local:<model>/<voice>", Agent.voiceID).
   if (project.voice) patch.voiceID = `local:${project.voice}`

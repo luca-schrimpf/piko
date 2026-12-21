@@ -127,4 +127,5 @@ textarea.field { height: auto; padding: 8px 10px; resize: vertical; line-height:
 @media (prefers-reduced-motion: reduce) { * { animation-duration: 0ms !important; transition-duration: 0ms !important; } }
 
 @keyframes spin { to { transform: rotate(360deg) } }
+.spin { animation: spin 1s linear infinite; }
 @keyframes pulse { 50% { opacity: 0.45 } }

@@ -1,10 +1,10 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Agent } from '@shared/models'
-import { CHARACTERS_PER_MINUTE, LOCAL_VOICE_MODELS, SUPERTONIC_LANGUAGES, type LocalVoice } from '@shared/api/video'
-import { synthesize } from '../voice/service'
+import { CHARACTERS_PER_MINUTE, SUPERTONIC_LANGUAGES, type LocalVoice } from '@shared/api/video'
+import { localVoiceModels, synthesize } from '../voice/service'
 import { getSecret } from '../secrets'
-import { isMac } from '../platform'
+import { qwenSupported } from '../voice/qwen'
 import type { Approval, ToolContext, ToolSpec } from '../tools/registry'
 import { displayForAgent, fileSafe, resolveAgentPath } from './paths'
 import { duration } from './ffmpeg'
@@ -54,7 +54,8 @@ function engineFor(args: Record<string, unknown>, agent: Agent): Engine {
 
 /** A Piko voice by name ("Alba", "Weiblich 3", "F3", "pocket-de/alba"), else the agent's own, else the first fitting one. */
 function localVoice(text: string, agent: Agent, language: string): LocalVoice {
-  const models = LOCAL_VOICE_MODELS.filter((m) => isMac || !m.macOnly)
+  // The voice module knows what runs here (Qwen3-TTS only on a Mac with Apple chip) and the user's own models.
+  const models = localVoiceModels()
   const ordered = [...models.filter((m) => m.languages.length === 1 && m.languages[0] === language), ...models.filter((m) => m.languages.includes(language)), ...models]
   const all = ordered.flatMap((m) => m.voices)
   const wanted = text.trim()
@@ -193,9 +194,9 @@ export const voiceoverTool: ToolSpec = {
     folder: { type: 'string', description: 'Zielordner, relativ zu deinem Ordner (bei Coding-Agenten zum Projekt), z. B. „Doku/Sprecher“' },
     engine: {
       type: 'string', enum: ['', 'openai', 'elevenlabs', 'local'],
-      description: 'Anbieter; leer = deine eingestellte Stimme, sonst OpenAI (günstig), sonst ElevenLabs; local = Piko-Stimmen auf diesem Computer (gratis: Pocket TTS Deutsch/English mit 19 sehr natürlichen Stimmen, Supertonic-3 mit 31 Sprachen' + (isMac ? ', auf dem Mac auch Qwen3-TTS mit Emotionen nach Anweisung' : '') + ')'
+      description: 'Anbieter; leer = deine eingestellte Stimme, sonst OpenAI (günstig), sonst ElevenLabs; local = Piko-Stimmen auf diesem Computer (gratis: Pocket TTS Deutsch/English mit 19 sehr natürlichen Stimmen, Kokoro English mit 28 Stimmen, Supertonic-3 mit 31 Sprachen' + (qwenSupported ? ', auf dem Mac auch Qwen3-TTS mit Emotionen nach Anweisung' : '') + ')'
     },
-    voice: { type: 'string', description: 'OpenAI: Stimmenname (cedar, marin, onyx, ash, ballad …); ElevenLabs: Name oder ID einer Stimme aus dem Konto; Piko: ' + (isMac ? 'Qwen3-TTS Stimmdesign „Lena“, „Sophie“, „Clara“, „Jonas“, „Felix“, „Thomas“ oder „Eigene Stimme“, Qwen3-TTS „Ryan“, „Aiden“ …, ' : '') + 'Pocket TTS „Alba“, „Anna“, „Marius“, „Javert“, „George“ …, Supertonic „Weiblich 1“ bis „Männlich 5“; leer = Standard' },
+    voice: { type: 'string', description: 'OpenAI: Stimmenname (cedar, marin, onyx, ash, ballad …); ElevenLabs: Name oder ID einer Stimme aus dem Konto; Piko: ' + (qwenSupported ? 'Qwen3-TTS Stimmdesign „Lena“, „Sophie“, „Clara“, „Jonas“, „Felix“, „Thomas“ oder „Eigene Stimme“, Qwen3-TTS „Ryan“, „Aiden“ …, ' : '') + 'Pocket TTS „Alba“, „Anna“, „Marius“, „Javert“, „George“ …, Kokoro English „Heart“, „Bella“, „Emma“, „Michael“, „Fable“ …, Supertonic „Weiblich 1“ bis „Männlich 5“; leer = Standard' },
     language: { type: 'string', description: 'Nur Piko-Stimmen: Sprache als Code (de, en, fr …); leer = erkennt Piko am Text' },
     style: { type: 'string', description: 'OpenAI und Qwen3-TTS (Piko): wie gesprochen wird, auch Emotionen, z. B. „Ruhiger, tiefer Doku-Erzähler, langsam, mit Pausen an Spannungsstellen“; leer = natürlich erzählend' },
     emotional: { type: 'boolean', description: 'Mit Emotionen sprechen: OpenAI spielt die Gefühle des Textes, ElevenLabs nimmt Eleven v4, Qwen3-TTS spielt die Gefühle, Pocket TTS spricht lebendiger; Supertonic kann das nicht.' }

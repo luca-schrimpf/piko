@@ -284,7 +284,7 @@ export function AgentEditor({ target, onClose, onCreate }: { target: EditorTarge
           <Button kind="primary" disabled={!canSave} onClick={() => void save()}>{editing ? 'Sichern' : 'Anlegen'}</Button>
         </div>
       </div>
-      {confirmDelete && editing && <Confirm title={`„${d.name}“ löschen?`} message="Das lässt sich nicht rückgängig machen." action="Agent und alle Chats löschen"
+      {confirmDelete && editing && <Confirm title={`„${d.name}“ löschen?`} message="Alle Chats werden gelöscht. Der Ordner des Agenten kommt in den Papierkorb." action="Agent und alle Chats löschen"
         onClose={() => setConfirmDelete(false)} onConfirm={() => { void invoke('db.agents.delete', editing.id); onClose() }} />}
     </Modal>
   )

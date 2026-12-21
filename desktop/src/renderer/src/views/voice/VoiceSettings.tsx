@@ -91,14 +91,21 @@ function ElevenLabsSection(): React.JSX.Element {
   )
 }
 
-/** Piko's own voices (Supertonic, Pocket TTS): download once, then offline and free. */
+/** Piko's own voices (Supertonic, Pocket TTS, Qwen3-TTS on a Mac with Apple chip, own models): download once, then
+ * offline and free. */
 function LibrarySection(): React.JSX.Element {
   const catalog = useCatalog()
   const lib = useLibrary()
   const [confirm, setConfirm] = useState<string | null>(null)
+  const [qwen, setQwen] = useState<{ supported: boolean; helper: boolean } | null>(null)
+  useEffect(() => { void invoke('voice.qwenStatus').then(setQwen) }, [])
   const models = catalog?.local ?? []
   return (
-    <Section title="Piko-Stimmen" footer="Einmal laden, danach laufen sie offline und gratis auf diesem Rechner. Deine Aufnahmen bleiben, wenn du ein Modell entfernst.">
+    <Section title="Piko-Stimmen" footer={'Einmal laden, danach laufen sie offline und gratis auf diesem Rechner. Deine Aufnahmen bleiben, wenn du ein Modell entfernst.' +
+      (qwen?.supported ? ' Qwen3-TTS und eigene Modelle laufen nur auf einem Mac mit Apple-Chip.' : '')}>
+      {qwen?.supported && !qwen.helper && (
+        <div style={{ color: 'var(--waiting)', fontSize: 12, marginBottom: 8 }}>In dieser Piko-Version fehlt das Hilfsprogramm für Qwen3-TTS und eigene Modelle (scripts/build-qwen-helper.sh).</div>
+      )}
       {lib.problem && (
         <div className="row" style={{ color: 'var(--error)', fontSize: 12, marginBottom: 8 }}>
           <span className="grow">{lib.problem}</span>
@@ -112,7 +119,9 @@ function LibrarySection(): React.JSX.Element {
         return (
           <div key={m.id} className="row" style={{ padding: '8px 0', borderTop: '1px solid var(--hairline)', alignItems: 'flex-start' }}>
             <div className="grow">
-              <div>{m.name} <span className="muted" style={{ fontSize: 12 }}>· {m.voices.length} Stimmen · {formatBytes(m.bytes)}</span></div>
+              <div>{m.name} <span className="muted" style={{ fontSize: 12 }}>· {m.voices.length} {m.voices.length === 1 ? 'Stimme' : 'Stimmen'}{m.inPlace ? '' : ` · ${formatBytes(m.bytes)}`}</span>
+                {m.own && <span className="chip" style={{ marginLeft: 6, fontSize: 11 }}>Eigenes Modell</span>}
+              </div>
               <div className="muted" style={{ fontSize: 12 }}>{m.blurb} · {m.license}</div>
               {busy && (
                 <div style={{ height: 4, borderRadius: 2, background: 'var(--raised)', marginTop: 6, overflow: 'hidden' }}>
@@ -121,21 +130,63 @@ function LibrarySection(): React.JSX.Element {
               )}
               {confirm === m.id && (
                 <div className="row" style={{ marginTop: 6, fontSize: 12 }}>
-                  <span className="grow muted">Die Modelldateien ({formatBytes(m.bytes)}) werden gelöscht.</span>
+                  <span className="grow muted">{m.inPlace ? 'Das Modell verschwindet aus der Liste, sein Ordner bleibt auf deinem Computer.' : `Die Modelldateien (${formatBytes(m.bytes)}) werden gelöscht.`}</span>
                   <Button small kind="danger" onClick={() => { void invoke('voice.library.delete', m.id); setConfirm(null) }}>Entfernen</Button>
                   <Button small kind="ghost" onClick={() => setConfirm(null)}>Abbrechen</Button>
                 </div>
               )}
             </div>
+            {m.installed && !busy && (
+              <Button small kind="ghost" icon={lib.previewing === m.voices[0]?.id ? (lib.previewLoading ? 'loader-circle' : 'square') : 'play'} title={`Probe von ${m.voices[0]?.name ?? ''} hören`}
+                onClick={() => m.voices[0] && void invoke('voice.preview', m.voices[0].id, m.languages.includes('de') ? 'de' : m.languages[0], '')} />
+            )}
             {busy ? <Button small onClick={() => void invoke('voice.library.cancel', m.id)}>Abbrechen</Button>
               : m.installed
                 ? (m.shared ? <span className="muted" style={{ fontSize: 12 }}>aus der Mac-App</span>
                   : <Button small kind="ghost" icon="trash-2" title="Entfernen" onClick={() => setConfirm(m.id)} />)
-                : <Button small icon="download" onClick={() => void invoke('voice.library.download', m.id)}>Laden</Button>}
+                : <div className="row" style={{ gap: 4 }}>
+                    <Button small icon="download" onClick={() => void invoke('voice.library.download', m.id)}>Laden</Button>
+                    {m.own && <Button small kind="ghost" icon="trash-2" title="Aus der Liste nehmen" onClick={() => setConfirm(m.id)} />}
+                  </div>}
           </div>
         )
       })}
+      {qwen?.supported && <AddModel />}
     </Section>
+  )
+}
+
+/** "Eigenes Modell hinzufügen": a model folder on this computer or a Hugging Face link (Mac with Apple chip). */
+function AddModel(): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const [link, setLink] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const done = (p: string | null): void => { setBusy(false); setProblem(p ?? ''); if (!p) { setLink(''); setOpen(false) } }
+  if (!open) return (
+    <div style={{ borderTop: '1px solid var(--hairline)', paddingTop: 8 }}>
+      <Button small kind="ghost" icon="plus" onClick={() => setOpen(true)}>Eigenes Modell hinzufügen</Button>
+    </div>
+  )
+  return (
+    <div style={{ borderTop: '1px solid var(--hairline)', paddingTop: 8 }}>
+      <div style={{ fontSize: 13 }}>Eigenes Modell hinzufügen</div>
+      <div className="muted" style={{ fontSize: 12, margin: '2px 0 8px' }}>
+        Ein Sprachmodell in MLX-Fassung, z. B. eine Qwen3-TTS-Variante von „mlx-community“ auf Hugging Face. Wähl den Ordner auf deinem Computer (mit config.json) oder füg den Link ein.
+      </div>
+      <div className="row" style={{ gap: 6 }}>
+        <input className="field grow" value={link} disabled={busy} onChange={(e) => setLink(e.target.value)}
+          placeholder="https://huggingface.co/mlx-community/…"
+          onKeyDown={(e) => { if (e.key === 'Enter' && link.trim()) { setBusy(true); void invoke('voice.library.addRepo', link).then(done) } }} />
+        <Button small icon={busy ? 'loader' : 'download'} disabled={busy || !link.trim()} onClick={() => { setBusy(true); void invoke('voice.library.addRepo', link).then(done) }}>Laden</Button>
+      </div>
+      <div className="row" style={{ marginTop: 8, gap: 6 }}>
+        <Button small kind="ghost" icon="folder-open" disabled={busy} onClick={() => { setBusy(true); void invoke('voice.library.addFolder').then(done) }}>Ordner wählen …</Button>
+        <span className="grow" />
+        <Button small kind="ghost" onClick={() => { setOpen(false); setProblem('') }}>Schließen</Button>
+      </div>
+      {problem && <div role="alert" style={{ color: 'var(--error)', fontSize: 12, marginTop: 6 }}>{problem}</div>}
+    </div>
   )
 }
 

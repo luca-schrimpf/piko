@@ -7,7 +7,7 @@ type BtnKind = 'default' | 'primary' | 'accent' | 'ghost' | 'danger'
 export function Button({ kind = 'default', small, icon, children, className = '', ...rest }:
   { kind?: BtnKind; small?: boolean; icon?: string; children?: ReactNode } & React.ComponentPropsWithRef<'button'>): React.JSX.Element {
   const cls = ['btn', kind !== 'default' ? kind : '', small ? 'small' : '', icon && !children ? 'icon' : '', className].filter(Boolean).join(' ')
-  return <button className={cls} {...rest}>{icon && <Icon name={icon} size={small ? 13 : 15} />}{children}</button>
+  return <button className={cls} {...rest}>{icon && <Icon name={icon} size={small ? 13 : 15} className={icon.startsWith('loader') ? 'spin' : undefined} />}{children}</button>
 }
 
 export function Toggle({ on, onChange, disabled, labelledBy, describedBy }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; labelledBy?: string; describedBy?: string }): React.JSX.Element {

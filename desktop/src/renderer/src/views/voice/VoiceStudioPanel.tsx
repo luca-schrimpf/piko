@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { voiceKeys, type LocalModelInfo, type StudioState } from '@shared/api/voice'
+import { qwenTemplates, voiceKeys, type LocalModelInfo, type StudioState } from '@shared/api/voice'
 import { Button } from '@/components/ui'
 import { Icon } from '@/components/Icon'
 import { invoke, useEvent, useSetting } from '@/lib/api'
@@ -10,7 +10,7 @@ import { formatBytes, languageName, useCatalog, useLibrary } from './hooks'
 // lands in the chat as a voice note.
 // Difference to the Mac app: there the studio *is* the composer (mode switch "Einsprechen | Chat" on one send button).
 // Here it sits above the chat composer with its own text field, so chatting and recording stay side by side.
-// Qwen3-TTS ("Stimme beschreiben", Stimmdesign) needs MLX on Apple Silicon and isn't offered.
+// Qwen3-TTS and own models (Mac with Apple chip) add "Stimme beschreiben": how the voice speaks, with templates.
 
 const speeds = [0.8, 0.9, 1, 1.1, 1.25, 1.5]
 const speedLabel = (v: number): string => (v === 1 ? 'Normal' : `${v.toLocaleString('de-DE')}×`)
@@ -21,6 +21,8 @@ export function VoiceStudioPanel({ agentId }: { agentId: string }): React.JSX.El
   const [stored, setStored] = useSetting<string>(voiceKeys.studioChoice(agentId), '')
   const [speed, setSpeed] = useSetting<number>(voiceKeys.studioSpeed(agentId), 1)
   const [language, setLanguage] = useSetting<string>(voiceKeys.studioLanguage(agentId), 'de')
+  const [description, setDescription] = useSetting<string>(voiceKeys.studioDescription(agentId), '')
+  const [describing, setDescribing] = useState(false)
   const [text, setText] = useState('')
   const [state, setState] = useState<StudioState>({ agentId, recording: false, startedAt: null, expected: 5, problem: null })
   const [open, setOpen] = useState(true)
@@ -68,9 +70,15 @@ export function VoiceStudioPanel({ agentId }: { agentId: string }): React.JSX.El
             </optgroup>
           ))}
         </select>
-        <Button small kind="ghost" icon={previewing ? (lib.previewLoading ? 'loader' : 'square') : 'play'}
+        <Button small kind="ghost" icon={previewing ? (lib.previewLoading ? 'loader-circle' : 'square') : 'play'}
           title={text.trim() ? `Die ersten Worte deines Textes mit ${voice.name} anhören` : `Hörprobe von ${voice.name}`}
-          onClick={() => void invoke('voice.preview', voice.id, lang, text)} />
+          onClick={() => void invoke('voice.preview', voice.id, lang, text, model.describes ? description : '')} />
+        {model.describes && (
+          <Button small kind="ghost" icon="wand-sparkles" title={description.trim() || 'Beschreib, wie die Stimme klingen soll – mit Vorlagen'}
+            onClick={() => setDescribing(!describing)}>
+            <span style={{ color: description.trim() ? 'var(--accent)' : undefined }}>Stimme beschreiben</span>
+          </Button>
+        )}
         {model.languages.length > 1 && (
           <select className="field" style={{ width: 'auto', height: 26, fontSize: 12.5 }} value={lang} title="Sprache des Textes" onChange={(e) => setLanguage(e.target.value)}>
             {model.languages.map((c) => <option key={c} value={c}>{languageName(c)}</option>)}
@@ -84,6 +92,19 @@ export function VoiceStudioPanel({ agentId }: { agentId: string }): React.JSX.El
         <span className="grow" />
         <Button small kind="ghost" icon={open ? 'chevron-up' : 'chevron-down'} title={open ? 'Einklappen' : 'Aufklappen'} onClick={() => setOpen(!open)} />
       </div>
+
+      {open && model.describes && describing && (
+        <div style={{ marginTop: 8 }}>
+          <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginBottom: 6 }}>
+            {qwenTemplates.map((t) => (
+              <button key={t.name} type="button" className="chip" style={{ fontSize: 11.5, cursor: 'pointer' }} onClick={() => setDescription(t.text)}>{t.name}</button>
+            ))}
+          </div>
+          <textarea className="field" rows={2} value={description} onChange={(e) => setDescription(e.target.value)}
+            placeholder={voice.voiceID === 'design' ? 'Wie klingt die Stimme? z. B. „Frau, Ende 20, warm, leicht rauchig, spricht ruhig“' : 'Wie soll gesprochen werden? z. B. „begeistert und schnell“'}
+            style={{ resize: 'vertical' }} />
+        </div>
+      )}
 
       {open && <>
         <textarea className="field" rows={3} value={text} onChange={(e) => setText(e.target.value)} disabled={state.recording}

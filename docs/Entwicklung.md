@@ -14,7 +14,7 @@ Zurück: [[Piko]]
 `npx electron-vite dev -- --remote-debugging-port=9222`, dann `node scripts/cdp.mjs shot bild.png` / `eval "<JS>"` / `click "<Text>"`.
 
 ## Befehle
-`npm run fetch:bin` (ffmpeg/yt-dlp laden), `npm run pack` (Test-Build), `npm run dist:mac`, `npm run dist:win`.
+`npm run fetch:bin` (ffmpeg/yt-dlp laden), `scripts/build-qwen-helper.sh` (Qwen-Hilfsprogramm, nur Mac mit Apple-Chip), `npm run pack` (Test-Build), `npm run dist:mac`, `npm run dist:win`.
 
 ## Aufgeräumt (21.12.2026)
 Test-Builds in `desktop/dist/` und der Xcode-Ordner `build/` wurden gelöscht (ca. 10 GB). Neu erzeugbar.

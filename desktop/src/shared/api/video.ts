@@ -3,6 +3,8 @@
 // parts), VideoStudio.swift and HiggsfieldBalance.swift. Everything here is plain data and pure functions, so the main
 // process and the window share one copy.
 
+import { claudeAPI, claudeSubscription, codexModels, modelName, openAI, type AIModel } from '../catalog'
+
 // MARK: - TikTok project
 
 export type ScriptMode = 'assistant' | 'own'
@@ -27,6 +29,8 @@ export interface TikTokPart {
   problem?: string | null
   /** The user's change request for the step that is running again. */
   feedback?: string | null
+  /** The user looked at the finished video and closed it ("Fertigstellen"); false = the feedback step is open. */
+  finished?: boolean
 }
 
 /** ~/Piko/Ordner (gemeinsam)/<Projekt>/TikTok-Projekt.json – the same file the Mac app reads and writes. */
@@ -39,6 +43,8 @@ export interface TikTokProject {
   language: string
   /** Piko voice "<model>/<voice>"; empty = not chosen yet. */
   voice: string
+  /** How the free voice sounds ("Eigene Stimme" of Qwen3-TTS Stimmdesign or an own design model); given with every take. */
+  voiceDescription: string
   scriptMode: ScriptMode
   styleKind: StyleKind
   stylePreset: string
@@ -55,6 +61,14 @@ export interface TikTokProject {
   storyModel: string
   videoModel: string
   antialgorithm: boolean
+  /** Background music, relative to the project folder (Musik/…); empty = none. Part N takes track N (round robin). */
+  musicTracks: string[]
+  /** Loudness of the music under the voice, 0…1. */
+  musicVolume: number
+  /** Piko also looks for stock clips and photos (Pexels, Pixabay) for every scene; the style's skill stays the main way. */
+  stockMedia: boolean
+  /** Caption look: '' = as the style does it, 'none' = no captions, else a HyperFrames caption style (CAPTION_STYLES). */
+  captionStyle: string
   setupComplete: boolean
   setupStep: number
   firstPart?: FirstPart | null
@@ -74,13 +88,19 @@ export const SHARED_PREFIX = 'gemeinsam'
 export const ANTIALGORITHM_REPO = 'https://github.com/mankidev/antialgorithm'
 export const ANTIALGORITHM_ID = 'antialgorithm'
 export const WORK_FOLDER = 'Arbeitsdateien'
+export const MUSIC_FOLDER = 'Musik'
+export const STOCK_FOLDER = 'Stock'
+/** Loudness of the background music under the voice. */
+export const MUSIC_VOLUMES: [number, string][] = [[0.08, 'Leise'], [0.14, 'Mittel'], [0.22, 'Deutlich']]
+/** Secrets accounts for the stock libraries. */
+export const STOCK_KEYS = { pexels: 'pexels', pixabay: 'pixabay' } as const
 
 export function newProject(name: string): TikTokProject {
   return {
-    version: 1, name, createdAt: new Date().toISOString(), topic: '', language: 'de-DE', voice: '', scriptMode: 'assistant',
+    version: 1, name, createdAt: new Date().toISOString(), topic: '', language: 'de-DE', voice: '', voiceDescription: '', scriptMode: 'assistant',
     styleKind: 'preset', stylePreset: '', customStyleName: '', customStyleNotes: '', referenceImages: [], lengthMode: 'range',
     lengthSeconds: 30, lengthRange: 'short', lengthMinSeconds: 60, lengthMaxSeconds: 120, format: '9:16', storyModel: '',
-    videoModel: '', antialgorithm: true, setupComplete: false, setupStep: 0, firstPart: null, parts: [], helpers: {}, beginnings: []
+    videoModel: '', antialgorithm: true, musicTracks: [], musicVolume: MUSIC_VOLUMES[1][0], stockMedia: false, captionStyle: '', setupComplete: false, setupStep: 0, firstPart: null, parts: [], helpers: {}, beginnings: []
   }
 }
 
@@ -97,9 +117,12 @@ export function normalizeProject(raw: unknown, name: string): TikTokProject {
     if (def === null || typeof v === typeof def || (Array.isArray(def) && Array.isArray(v))) out[key] = v
   }
   const p = out as unknown as TikTokProject
-  p.parts = (p.parts ?? []).map((x) => ({ number: Number(x.number) || 1, idea: x.idea ?? '', kind: x.kind ?? null, stage: x.stage ?? 'writing', problem: x.problem ?? null, feedback: x.feedback ?? null }))
+  p.parts = (p.parts ?? []).map((x) => ({ number: Number(x.number) || 1, idea: x.idea ?? '', kind: x.kind ?? null, stage: x.stage ?? 'writing', problem: x.problem ?? null, feedback: x.feedback ?? null, finished: x.finished ?? x.stage === 'done' }))
   return p
 }
+
+/** The folder's knowledge file with the user's feedback; every helper reads it before a new part. */
+export const FEEDBACK_FILE = 'Wissen/Video-Feedback.md'
 
 export const partFolderName = (part: Pick<TikTokPart, 'number'>): string => `Part ${String(part.number).padStart(2, '0')}`
 export const isWork = (part: TikTokPart): boolean => part.stage === 'writing' || part.stage === 'recording' || part.stage === 'building'
@@ -144,6 +167,45 @@ export const STYLE_SOURCES: Record<StyleSource, { title: string; url: string }> 
   stickman: { title: 'Stickman Video Director', url: 'https://github.com/doorlessai/stickman-video-director' },
   animation: { title: 'Claude Animation Skills', url: 'https://github.com/artemnovitckii/claude-animation-skills' },
   shorts: { title: 'Claude Shorts Skills', url: 'https://github.com/fahniazz/claude-shorts-skills' }
+}
+
+// MARK: HyperFrames (free skills for the animator) and its caption styles
+
+export const HYPERFRAMES_REPO = 'heygen-com/hyperframes'
+/** Where the HyperFrames skills lie in the project (relative); the CLI runs through <this>/hyperframes/scripts/plugin-cli.mjs. */
+export const HYPERFRAMES_SKILLS = 'Skills/hyperframes'
+/** Every spoken word in HyperFrames' caption format, next to Untertitel.json. */
+export const CAPTION_WORDS_FILE = 'Untertitel-Woerter.json'
+
+export interface CaptionStyle { id: string; name: string; blurb: string; poster: string; video: string }
+const HF_STATIC = 'https://static.heygen.ai/hyperframes-oss/'
+const caption = (id: string, name: string, blurb: string, video: string): CaptionStyle =>
+  ({ id: 'caption-' + id, name, blurb, poster: `${HF_STATIC}docs/images/catalog/components/caption-${id}.png`, video: HF_STATIC + video })
+const v1 = (id: string, file = id): string => `registry/components/caption-${file}/preview.mp4?v=1779051416`
+const v2 = (id: string): string => `registry/components/caption-${id}/preview-v2.mp4`
+
+/** The caption styles of the HyperFrames registry that have a preview (registry/components/caption-*). */
+export const CAPTION_STYLES: CaptionStyle[] = [
+  caption('highlight', 'Markiert', 'Farbbalken hinter dem gerade gesprochenen Wort, typisch TikTok', v2('highlight')),
+  caption('pill-karaoke', 'Karaoke-Pille', 'Pille als Hintergrund, das aktuelle Wort leuchtet auf', v1('pill-karaoke')),
+  caption('kinetic-slam', 'Einzelwort groß', 'Ein Wort füllt das Bild und fliegt abwechselnd herein', v1('kinetic-slam')),
+  caption('emoji-pop', 'Emoji-Pop', 'Umrandete Schrift mit passenden Emojis, springt herein', v1('emoji-pop')),
+  caption('gradient-fill', 'Farbverlauf', 'Schrift mit Farbverlauf, federt herein', v2('gradient-fill')),
+  caption('editorial-emphasis', 'Magazin', 'Zwei Schriften, wichtige Wörter deutlich größer', v1('editorial-emphasis')),
+  caption('clip-wipe', 'Wischen', 'Jedes Wort wird von links nach rechts aufgedeckt', v2('clip-wipe')),
+  caption('weight-shift', 'Elegant', 'Die Schrift wird beim Sprechen fetter, ruhig und edel', v2('weight-shift')),
+  caption('neon-glow', 'Neon', 'Cyan und Magenta leuchten, Schlüsselwörter in Akzentfarbe', v1('neon-glow')),
+  caption('neon-accent', 'Neon bunt', 'Mehrfarbiges Neon, das leicht schwebt', v1('neon-accent')),
+  caption('particle-burst', 'Funken', 'Schlüsselwörter lösen bunte Partikel aus', v1('particle-burst')),
+  caption('texture', 'Textur', 'Große Großbuchstaben mit Lava-, Marmor- oder Metalloberfläche', v1('texture', 'texture-lava')),
+  caption('glitch-rgb', 'Glitch', 'Farbversatz und Röhrenfernseher-Streifen', v2('glitch-rgb')),
+  caption('matrix-decode', 'Entschlüsseln', 'Buchstaben flackern, bevor das Wort steht', v2('matrix-decode'))
+]
+
+export function captionText(p: Pick<TikTokProject, 'captionStyle'>): string {
+  if (!p.captionStyle) return 'wie der Stil es macht'
+  if (p.captionStyle === 'none') return 'keine'
+  return CAPTION_STYLES.find((c) => c.id === p.captionStyle)?.name ?? p.captionStyle
 }
 
 export interface VideoStyle { id: string; source: StyleSource; skill: string; name: string; blurb: string; preview: string }
@@ -289,6 +351,18 @@ export const LOCAL_VOICE_MODELS: LocalVoiceModel[] = [
   },
   pocket('en', 'Pocket TTS English', 'Natural English · 19 voices · great for videos'),
   {
+    id: 'kokoro-en', name: 'Kokoro English', languages: ['en'], sizeText: '≈ 107 MB',
+    blurb: 'Sehr natürliches Englisch (US und UK) · 28 Stimmen · schnell, auch auf Windows',
+    voices: ['af_heart Heart', 'af_bella Bella', 'af_nicole Nicole', 'af_aoede Aoede', 'af_kore Kore', 'af_sarah Sarah', 'af_alloy Alloy',
+      'af_nova Nova', 'af_sky Sky', 'af_jessica Jessica', 'af_river River', 'am_fenrir Fenrir', 'am_michael Michael', 'am_puck Puck',
+      'am_echo Echo', 'am_eric Eric', 'am_liam Liam', 'am_onyx Onyx', 'am_santa Santa', 'am_adam Adam', 'bf_emma Emma',
+      'bf_isabella Isabella', 'bf_alice Alice', 'bf_lily Lily', 'bm_fable Fable', 'bm_george George', 'bm_lewis Lewis', 'bm_daniel Daniel']
+      .map((entry) => {
+        const [id, name] = entry.split(' ')
+        return { id: `kokoro-en/${id}`, model: 'kokoro-en', voiceID: id, name, detail: `${id[1] === 'f' ? 'Frauenstimme' : 'Männerstimme'} · ${id[0] === 'b' ? 'britisch' : 'amerikanisch'}` }
+      })
+  },
+  {
     id: 'supertonic3', name: 'Supertonic-3', languages: SUPERTONIC_LANGUAGES, sizeText: '≈ 400 MB',
     blurb: '31 Sprachen mit Deutsch · 10 fertige Stimmen · sehr schnell',
     voices: ['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'M5'].map((s) => ({
@@ -307,65 +381,97 @@ export function findLocalVoice(id: string): { voice: LocalVoice; model: LocalVoi
 
 export function voiceText(p: TikTokProject): string {
   const f = findLocalVoice(p.voice)
-  return f ? `${f.voice.name} (${f.model.name})` : '–'
+  const own = isOwnVoice(p.voice) && p.voiceDescription.trim() ? `: „${p.voiceDescription.trim()}“` : ''
+  return f ? `${f.voice.name} (${f.model.name})${own}` : '–'
 }
+
+/** The free voice of a design model ("<model>/design"): it sounds like its description. */
+export const isOwnVoice = (voice: string): boolean => voice.endsWith('/design')
 
 // MARK: AI models for story and video (TikTokAI.swift; the newest version of each line)
 
 export const SUBSCRIPTION_PREFIX = 'abo:'
-export type ModelProvider = 'anthropic' | 'openai' | 'claudeCode'
+export const CODEX_PREFIX = 'codex:'
+/** anthropic / openai: API key; claudeCode: Claude-Abo; codex: ChatGPT-Abo through Codex. */
+export type ModelProvider = 'anthropic' | 'openai' | 'claudeCode' | 'codex'
 export interface TikTokModel { id: string; provider: ModelProvider; family: string; name: string; blurb: string; colorHex: string }
 
-const claudeLines: Omit<TikTokModel, 'provider'>[] = [
-  { id: 'claude-fable-5-2', family: 'Fable', name: 'Fable 5.2', blurb: 'Am stärksten. Für schwere, lange Aufgaben.', colorHex: '#B48CFF' },
-  { id: 'claude-opus-5-5', family: 'Opus', name: 'Opus 5.5', blurb: 'Stark und gründlich.', colorHex: '#6FA8FF' },
-  { id: 'claude-sonnet-5-5', family: 'Sonnet', name: 'Sonnet 5.5', blurb: 'Schnell. Für den Alltag.', colorHex: '#4FD1C5' },
-  { id: 'claude-haiku-5-5', family: 'Haiku', name: 'Haiku 5.5', blurb: 'Am schnellsten, verbraucht am wenigsten.', colorHex: '#7CE38B' }
-]
-export const CLAUDE_API_MODELS: TikTokModel[] = claudeLines.map((m) => ({ ...m, provider: 'anthropic' }))
-export const CLAUDE_SUBSCRIPTION_MODELS: TikTokModel[] = claudeLines.map((m) => ({ ...m, id: SUBSCRIPTION_PREFIX + m.id, provider: 'claudeCode' }))
-export const OPENAI_MODELS: TikTokModel[] = [
-  { id: 'gpt-6.3-astra', family: 'Astra', name: 'Astra 6.3', blurb: 'OpenAIs stärkstes Modell. Für schwere Aufgaben.', colorHex: '#FFB86B', provider: 'openai' },
-  { id: 'gpt-6.2-sol', family: 'Sol', name: 'Sol 6.2', blurb: 'Ausgewogen zwischen Können und Preis.', colorHex: '#FFD84D', provider: 'openai' },
-  { id: 'gpt-6.1-terra', family: 'Terra', name: 'Terra 6.1', blurb: 'Schnell und günstig. Für den Alltag.', colorHex: '#6FD6A8', provider: 'openai' },
-  { id: 'gpt-6-luna', family: 'Luna', name: 'Luna 6', blurb: 'Am günstigsten. Für viele kleine Fragen.', colorHex: '#B9C6FF', provider: 'openai' }
-]
-export const ALL_TIKTOK_MODELS = [...CLAUDE_API_MODELS, ...CLAUDE_SUBSCRIPTION_MODELS, ...OPENAI_MODELS]
+// The same models and versions as the chat (shared/catalog.ts), newest version of each line first.
+const fromCatalog = (list: AIModel[], provider: ModelProvider): TikTokModel[] =>
+  list.map((m) => ({ id: m.id, provider, family: m.family, name: modelName(m), blurb: m.blurb, colorHex: m.colorHex }))
+export const CLAUDE_API_MODELS: TikTokModel[] = fromCatalog(claudeAPI, 'anthropic')
+export const CLAUDE_SUBSCRIPTION_MODELS: TikTokModel[] = fromCatalog(claudeSubscription, 'claudeCode')
+export const OPENAI_MODELS: TikTokModel[] = fromCatalog(openAI, 'openai')
+export const CODEX_MODELS: TikTokModel[] = fromCatalog(codexModels, 'codex')
+export const ALL_TIKTOK_MODELS = [...CLAUDE_API_MODELS, ...CLAUDE_SUBSCRIPTION_MODELS, ...OPENAI_MODELS, ...CODEX_MODELS]
 export const tiktokModel = (id: string): TikTokModel | undefined => ALL_TIKTOK_MODELS.find((m) => m.id === id)
 export const providerOf = (id: string): ModelProvider =>
-  tiktokModel(id)?.provider ?? (id.startsWith(SUBSCRIPTION_PREFIX) ? 'claudeCode' : id.startsWith('gpt-') ? 'openai' : 'anthropic')
+  tiktokModel(id)?.provider ?? (id.startsWith(SUBSCRIPTION_PREFIX) ? 'claudeCode' : id.startsWith(CODEX_PREFIX) ? 'codex' : id.startsWith('gpt-') ? 'openai' : 'anthropic')
+/** Runs through a subscription (Claude-Abo or ChatGPT-Abo), not a key. */
+export const isAbo = (id: string): boolean => providerOf(id) === 'claudeCode' || providerOf(id) === 'codex'
+/** The newest version of each model line, plus `keep` (the chosen one) when it is older. */
+export const newestOnly = (list: TikTokModel[], keep?: string): TikTokModel[] =>
+  list.filter((m, i) => m.id === keep || list.findIndex((x) => x.family === m.family) === i)
 /** "Opus 5.5 · Abo" / "Sol 6.2". */
 export function modelDisplayName(id: string): string {
   const m = tiktokModel(id)
   if (!m) return id
-  return m.provider === 'claudeCode' ? `${m.name} · Abo` : m.name
+  return isAbo(id) ? `${m.name} · Abo` : m.name
 }
-export const companyOf = (id: string): 'claude' | 'openai' => (providerOf(id) === 'openai' ? 'openai' : 'claude')
-export const storyText = (id: string): string => (tiktokModel(id) ? `${modelDisplayName(id)} (${companyOf(id) === 'claude' ? 'Claude' : 'OpenAI'})` : '–')
+export const companyOf = (id: string): 'claude' | 'openai' => (providerOf(id) === 'openai' || providerOf(id) === 'codex' ? 'openai' : 'claude')
+export const storyText = (id: string): string =>
+  (tiktokModel(id) ? `${modelDisplayName(id)} (${companyOf(id) === 'claude' ? 'Claude' : providerOf(id) === 'codex' ? 'OpenAI, ChatGPT-Abo über Codex' : 'OpenAI'})` : '–')
 export function videoText(id: string): string {
   const m = tiktokModel(id)
   if (!m) return '–'
-  if (m.provider === 'openai') return `${m.name} (OpenAI Codex)`
-  return m.provider === 'claudeCode' ? `${m.name} · Abo (Claude Code)` : `${m.name} · API-Schlüssel (Claude Code)`
+  switch (m.provider) {
+    case 'codex': return `${m.name} · Abo (OpenAI Codex)`
+    case 'openai': return `${m.name} · API-Schlüssel (OpenAI Codex)`
+    case 'claudeCode': return `${m.name} · Abo (Claude Code)`
+    default: return `${m.name} · API-Schlüssel (Claude Code)`
+  }
 }
 
 /** What is set up on this computer (from the main process). */
-export interface AIAccess { claudeCode: boolean; codex: boolean; codexInstalled: boolean; anthropicKey: boolean; openaiKey: boolean }
+/** codex: Codex is signed in at all; chatgpt: signed in with a ChatGPT account (the subscription). */
+export interface AIAccess { claudeCode: boolean; codex: boolean; chatgpt: boolean; codexInstalled: boolean; anthropicKey: boolean; openaiKey: boolean }
 export interface Recommendation { modelID: string; reason: string }
 
+/** How much a model draws from the Claude subscription's limit (or costs per call on an API key): 1 = very little … 4 = a lot. */
+const USAGE_LEVEL: Record<string, number> = { Haiku: 1, Sonnet: 2, Opus: 3, Fable: 4, Luna: 1, Terra: 2, Sol: 3, GPT: 3, Astra: 4 }
+const USAGE_WORD = ['', 'sehr wenig', 'wenig', 'viel', 'sehr viel']
+export function usageLevel(id: string): number { return USAGE_LEVEL[tiktokModel(id)?.family ?? ''] ?? 0 }
+/** "Abo-Verbrauch: wenig" (subscription) or "Kosten: wenig" (API key, Codex). */
+export function usageText(id: string): string {
+  const level = usageLevel(id)
+  if (!level) return ''
+  return `${isAbo(id) ? 'Abo-Verbrauch' : 'Kosten'}: ${USAGE_WORD[level]}`
+}
+
+/**
+ * Scripts are short texts: Sonnet writes strong hooks and endings and uses only a fraction of the subscription's
+ * limit. Opus only for long stories (a minute and more), where the thread of the story matters most.
+ */
 export function recommendedStory(p: TikTokProject, a: AIAccess): Recommendation {
-  const writes = p.scriptMode === 'assistant'
-  const claude = writes ? 'claude-opus-5-5' : 'claude-sonnet-5-5'
-  const what = writes ? 'schreibt starke Hooks, Geschichten mit Spannung und natürliche Sprechertexte'
-    : 'reicht, um deine Skripte zu prüfen, zu kürzen und Ideen zu liefern'
-  const name = modelDisplayName(claude)
-  if (a.claudeCode) return { modelID: SUBSCRIPTION_PREFIX + claude, reason: `Dein Claude-Abo ist verbunden: keine Kosten pro Skript. ${name} ${what}.` }
-  if (a.anthropicKey) return { modelID: claude, reason: `Dein Claude-API-Schlüssel ist hinterlegt. ${name} ${what}.` }
-  if (a.openaiKey) {
-    const id = writes ? 'gpt-6.2-sol' : 'gpt-6.1-terra'
-    return { modelID: id, reason: `Dein OpenAI-Schlüssel ist hinterlegt. ${modelDisplayName(id)} ist ausgewogen zwischen Können und Preis.` }
+  const long = p.scriptMode === 'assistant' && typicalSeconds(p) >= 60
+  const claude = long ? 'claude-opus-5-5' : 'claude-sonnet-5-5'
+  const what = p.scriptMode === 'own'
+    ? 'prüft deine Skripte, schärft Anfang und Schluss und liefert Ideen'
+    : long ? 'hält bei Geschichten über eine Minute den roten Faden bis zum Schluss'
+      : 'schreibt starke Hooks, klare Schlüsse und natürliche Sprechertexte'
+  const name = tiktokModel(claude)?.name ?? claude
+  const thrift = long ? 'Es zieht mehr vom Limit, lohnt sich hier aber.' : 'Skripte sind kurze Texte – dafür braucht es kein Opus, und Sonnet schont dein Abo-Limit.'
+  if (a.claudeCode) return { modelID: SUBSCRIPTION_PREFIX + claude, reason: `Läuft über dein Claude-Abo, keine Kosten pro Skript. ${name} ${what}. ${thrift}` }
+  if (a.anthropicKey) return { modelID: claude, reason: `Läuft über deinen Claude-API-Schlüssel. ${name} ${what}.${long ? '' : ' Sonnet kostet pro Skript nur einen Bruchteil von Opus.'}` }
+  if (a.chatgpt) {
+    const id = CODEX_PREFIX + (long ? 'gpt-6.2-sol' : 'gpt-6.1-terra')
+    return { modelID: id, reason: `Läuft über dein ChatGPT-Abo (Codex), keine Kosten pro Skript. ${tiktokModel(id)?.name} ${long ? 'hält lange Geschichten zusammen' : 'reicht für kurze Skripte und schont dein Limit'}.` }
   }
-  return { modelID: SUBSCRIPTION_PREFIX + claude, reason: 'Noch ist nichts verbunden. Am einfachsten ist dein Claude-Abo – ohne Kosten pro Skript.' }
+  if (a.openaiKey) {
+    const id = long ? 'gpt-6.2-sol' : 'gpt-6.1-terra'
+    return { modelID: id, reason: `Dein OpenAI-Schlüssel ist hinterlegt. ${modelDisplayName(id)} ${long ? 'hält lange Geschichten zusammen' : 'reicht für kurze Skripte und ist günstig'}.` }
+  }
+  return { modelID: SUBSCRIPTION_PREFIX + claude, reason: `Noch ist nichts verbunden. Am einfachsten ist dein Claude-Abo – ohne Kosten pro Skript. ${name} ${what}.` }
 }
 
 const DEMANDING = new Set(['animation-zach-3d-films', 'animation-low-poly', 'animation-ps2', 'animation-map-route', 'animation-breakdown',
@@ -375,28 +481,38 @@ const DEMANDING = new Set(['animation-zach-3d-films', 'animation-low-poly', 'ani
 export function recommendedVideo(p: TikTokProject, a: AIAccess): Recommendation {
   if (!a.claudeCode && (a.codex || a.openaiKey)) {
     const strong = p.styleKind === 'custom' || DEMANDING.has(p.stylePreset) || typicalSeconds(p) >= 60
-    const id = strong ? 'gpt-6.2-sol' : 'gpt-6.1-terra'
+    const plain = strong ? 'gpt-6.2-sol' : 'gpt-6.1-terra'
+    if (a.chatgpt) { const id = CODEX_PREFIX + plain; return { modelID: id, reason: `Codex ist mit deinem ChatGPT-Abo verbunden. ${tiktokModel(id)?.name} baut den Animationscode ohne Kosten pro Video.` } }
+    const id = plain
     if (a.codex) return { modelID: id, reason: `Codex ist verbunden. ${modelDisplayName(id)} baut den Animationscode über dein Codex-Konto.` }
     return { modelID: id, reason: `Dein OpenAI-Schlüssel ist hinterlegt. ${modelDisplayName(id)} baut den Animationscode über deinen API-Schlüssel.` }
   }
   const prefix = a.claudeCode || !a.anthropicKey ? SUBSCRIPTION_PREFIX : ''
   const opus = prefix + 'claude-opus-5-5', sonnet = prefix + 'claude-sonnet-5-5'
   const missing = !a.claudeCode ? ' Dafür braucht Piko Claude Code auf diesem Computer.' : prefix === '' ? ' Läuft über deinen Claude-API-Schlüssel.' : ''
-  if (p.styleKind === 'custom') return { modelID: opus, reason: 'Ein eigener Stil wird aus deinen Referenzbildern neu gebaut – Opus trifft den Look am genauesten.' + missing }
-  if (DEMANDING.has(p.stylePreset)) return { modelID: opus, reason: 'Dein Stil hat Tiefe, Kamerafahrten und viele bewegte Teile – Opus schreibt den Animationscode am saubersten.' + missing }
-  if (typicalSeconds(p) >= 60) return { modelID: opus, reason: 'Lange Videos heißen viele Szenen im Code – Opus behält den Überblick.' + missing }
-  return { modelID: sonnet, reason: 'Dein Stil ist schlicht und die Videos kurz – Sonnet baut das schnell und schont dein Abo-Limit.' + missing }
+  const worth = prefix ? ' Opus zieht mehr vom Abo-Limit, spart aber Fehlversuche – und die würden mehr kosten.' : ' Opus kostet mehr, spart aber Fehlversuche.'
+  if (p.styleKind === 'custom') return { modelID: opus, reason: 'Ein eigener Stil wird aus deinen Referenzbildern neu gebaut – Opus trifft den Look am genauesten.' + worth + missing }
+  if (DEMANDING.has(p.stylePreset)) return { modelID: opus, reason: 'Dein Stil hat Tiefe, Kamerafahrten und viele bewegte Teile – Opus schreibt den Animationscode am saubersten.' + worth + missing }
+  if (typicalSeconds(p) >= 60) return { modelID: opus, reason: 'Lange Videos heißen viele Szenen im Code – Opus behält den Überblick.' + worth + missing }
+  return { modelID: sonnet, reason: `Dein Stil ist schlicht und die Videos kurz – Sonnet baut das sicher und schont ${prefix ? 'dein Abo-Limit' : 'dein Guthaben'}.` + missing }
 }
+
+/** The small helper tasks of a project (sharpening the topic or an idea): Sonnet, via the subscription first. */
+export const REFINE_MODEL = 'claude-sonnet-5-5'
+export type RefineKind = 'topic' | 'idea' | 'voice'
+export interface Refinement { text: string; tips: string[] }
 
 export function readiness(id: string, a: AIAccess): string | null {
   switch (providerOf(id)) {
     case 'claudeCode': return a.claudeCode ? null : 'Claude-Abo ist nicht verbunden (Claude Code fehlt)'
     case 'anthropic': return a.anthropicKey ? null : 'Kein Claude-API-Schlüssel hinterlegt'
+    case 'codex': return !a.codexInstalled ? 'Codex ist auf diesem Computer nicht installiert' : a.chatgpt ? null : 'Codex ist nicht mit deinem ChatGPT-Konto angemeldet'
     default: return a.openaiKey ? null : 'Kein OpenAI-API-Schlüssel hinterlegt'
   }
 }
 
 export function videoReadiness(id: string, a: AIAccess): string | null {
+  if (providerOf(id) === 'codex') return readiness(id, a)
   if (providerOf(id) === 'openai') {
     if (a.openaiKey) return null
     if (!a.codexInstalled) return 'Codex ist auf diesem Computer nicht installiert (oder OpenAI-API-Key hinterlegen)'
@@ -406,7 +522,7 @@ export function videoReadiness(id: string, a: AIAccess): string | null {
   return providerOf(id) === 'anthropic' && !a.anthropicKey ? 'Kein Claude-API-Schlüssel hinterlegt' : null
 }
 
-export const isKnownModel = (id: string): boolean => !!tiktokModel(id) || /^(abo:)?claude-|^gpt-/.test(id)
+export const isKnownModel = (id: string): boolean => !!tiktokModel(id) || /^(abo:)?claude-|^(codex:)?gpt-/.test(id)
 
 /** The project's settings as Markdown, for the agents and for "Dateien & Wissen". */
 export function projectSummary(p: TikTokProject): string {
@@ -428,6 +544,9 @@ export function projectSummary(p: TikTokProject): string {
   lines.push(`- Videolänge: ${lengthText(p)}${p.lengthMode === 'exact' ? ' (genau)' : ' (ungefähr)'}`)
   lines.push(`- Format: ${formatLabel(p.format)}`)
   lines.push(`- Weg vom Durchschnitt (antialgorithm): ${p.antialgorithm ? 'an' : 'aus'}`)
+  lines.push(`- Hintergrundmusik: ${p.musicTracks.length ? `${p.musicTracks.length} Titel (${MUSIC_VOLUMES.find(([v]) => v === p.musicVolume)?.[1] ?? 'eigene Lautstärke'}), mischt Piko nach dem Bau unter` : 'keine'}`)
+  lines.push(`- Stock-Clips und -Fotos (Pexels, Pixabay) als Zusatzmaterial: ${p.stockMedia ? 'an' : 'aus'}`)
+  lines.push(`- Untertitel: ${captionText(p)}`)
   lines.push(`- KI für Story & Skripte: ${storyText(p.storyModel)}`)
   lines.push(`- Videos baut ein Coding-Agent: ${videoText(p.videoModel)}`)
   if (p.firstPart) {
@@ -440,7 +559,20 @@ export function projectSummary(p: TikTokProject): string {
 // MARK: Scripts (TikTokPipeline.parse and friends)
 
 export interface ScriptScene { number: number; title: string; picture: string; narration: string }
-export interface Script { title: string; voiceStyle: string; scenes: ScriptScene[] }
+/** `sources`: the author's sources (the "Quellen:" part), shown with the script but never spoken. */
+export interface Script { title: string; voiceStyle: string; scenes: ScriptScene[]; sources: string }
+
+const SOURCES_LABEL = /^(?:[-*>\s]*)(?:\*\*)?(?:quellen?|sources?|belege?)(?:\*\*)?\s*:(?:\*\*)?/i
+const SOURCES_INLINE = /\s*(?:\*\*)?(?:Quellen?|Sources?)(?:\*\*)?\s*:.*$/
+const LINK = /\s*\(?(?:https?:\/\/|www\.)\S+\)?/g
+
+/** Narration without anything that must not be read out: a "Quellen:" tail and links. */
+function cleanNarration(text: string, found: string[]): string {
+  let t = text
+  const m = SOURCES_INLINE.exec(t)
+  if (m) { found.push(m[0].trim().replace(SOURCES_LABEL, '').trim()); t = t.slice(0, m.index) }
+  return t.replace(/\s*\([^)]*(?:https?:\/\/|www\.)[^)]*\)/g, '').replace(LINK, '').replace(/\s+([.,;:!?])/g, '$1').replace(/\s{2,}/g, ' ').trim()
+}
 
 function fieldValue(line: string, key: string): string | null {
   const plain = line.replace(/\*\*/g, '')
@@ -450,17 +582,21 @@ function fieldValue(line: string, key: string): string | null {
 
 /** Reads the script format the author is asked for; tolerant of small deviations. */
 export function parseScript(text: string): Script {
-  const script: Script = { title: '', voiceStyle: '', scenes: [] }
+  const script: Script = { title: '', voiceStyle: '', scenes: [], sources: '' }
+  const sources: string[] = []
   let current: { title: string; picture: string; narration: string } | null = null
   let field = ''
   const close = (): void => {
     if (!current) return
-    script.scenes.push({ number: script.scenes.length + 1, title: current.title, picture: current.picture.trim(), narration: current.narration.trim() })
+    script.scenes.push({ number: script.scenes.length + 1, title: current.title, picture: current.picture.trim(), narration: cleanNarration(current.narration, sources) })
+    current = null
   }
   const afterColon = (t: string): string => { const i = t.indexOf(':'); return i >= 0 ? t.slice(i + 1).trim() : t }
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim()
     let v: string | null
+    if (SOURCES_LABEL.test(line)) { field = 'sources'; sources.push(line.replace(SOURCES_LABEL, '').trim()); continue }
+    if (field === 'sources' && line && !line.startsWith('#')) { sources.push(line); continue }
     if (line.startsWith('## ')) { close(); current = { title: afterColon(line.slice(3)), picture: '', narration: '' }; field = '' }
     else if (line.startsWith('# ')) script.title = afterColon(line.slice(2))
     else if ((v = fieldValue(line, 'Sprechstil')) !== null) script.voiceStyle = v
@@ -472,6 +608,7 @@ export function parseScript(text: string): Script {
     }
   }
   close()
+  script.sources = sources.filter(Boolean).join(' ').trim()
   return script
 }
 
@@ -651,7 +788,8 @@ export const isLowCredits = (s: HiggsfieldState): boolean => (s.credits ?? 1) < 
 
 // MARK: - Pipeline state (main → window)
 
-export interface PipelineState { running: boolean; startedAt: string | null; beginningsProblem: string | null; step: string | null }
+/** `estimateSeconds`: rough length of the running step (from earlier runs), for "noch ca. 4 Min.". */
+export interface PipelineState { running: boolean; startedAt: string | null; beginningsProblem: string | null; step: string | null; estimateSeconds?: number | null }
 export interface PartFiles {
   script: string; scriptPath: string; voiceDir: string; partDir: string
   recordings: { path: string; seconds: number }[]
@@ -670,6 +808,16 @@ declare module '../ipc' {
     /** Saves the first-part choice and updates Regie's briefing. */
     'video.tiktok.saveFirstPart': (leadId: string, first: FirstPart) => Promise<void>
     'video.tiktok.addReference': (folderId: string, sourcePath: string) => Promise<string>
+    /** Feedback on a finished video: the points go into the folder's knowledge (Wissen/Video-Feedback.md), the part counts as finished. */
+    'video.tiktok.finishPart': (leadId: string, partNumber: number, points: string[]) => Promise<void>
+    /** The latest video once more, with these points (also kept in the knowledge). */
+    'video.tiktok.improveVideo': (leadId: string, points: string[]) => Promise<void>
+    /** A part and its folder go to the trash. */
+    'video.tiktok.deletePart': (folderId: string, partNumber: number) => Promise<void>
+    /** Path of Wissen/Video-Feedback.md and how many points it holds. */
+    'video.tiktok.feedbackInfo': (folderId: string) => Promise<{ path: string; points: number }>
+    /** Copies a music file into Musik/ of the project; returns its relative path. */
+    'video.tiktok.addMusic': (folderId: string, sourcePath: string) => Promise<string>
     'video.tiktok.root': (folderId: string) => Promise<string>
     'video.tiktok.access': () => Promise<AIAccess>
     /** Absolute path of a style's preview GIF, or null. */
@@ -684,7 +832,10 @@ declare module '../ipc' {
     'video.tiktok.approve': (leadId: string) => Promise<void>
     'video.tiktok.revise': (leadId: string, feedback: string) => Promise<void>
     'video.tiktok.retry': (leadId: string) => Promise<void>
+    'video.tiktok.continue': (leadId: string) => Promise<void>
     'video.tiktok.cancel': (folderId: string) => Promise<void>
+    /** Sharpens the topic (setup) or a part's idea with a small model call; nothing is saved. */
+    'video.tiktok.refine': (kind: RefineKind, project: TikTokProject, text: string, partNumber?: number) => Promise<Refinement>
 
     // Video files
     /** A still frame (JPEG in the temp folder) about one second in; null when ffmpeg is missing. */

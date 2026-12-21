@@ -144,7 +144,7 @@ export const usersText = (n: number): string => (n === 0 ? 'bei keinem Agenten a
 export function ListItem({ active, onClick, children, style }: { active?: boolean; onClick?: () => void; children: ReactNode; style?: React.CSSProperties }): React.JSX.Element {
   return (
     <div role="button" tabIndex={0} className={`list-row ${active ? 'active' : ''}`} style={{ cursor: 'default', ...style }} onClick={onClick}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.() } }}>
+      onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick?.() } }}>
       {children}
     </div>
   )

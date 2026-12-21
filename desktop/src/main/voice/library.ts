@@ -1,26 +1,37 @@
 import { app } from 'electron'
 import { createHash } from 'node:crypto'
-import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ListenModelInfo, LocalModelInfo, VoiceLibraryState } from '@shared/api/voice'
 import { broadcast } from '../ipc'
+import { settings } from '../db'
 import { home, isMac } from '../platform'
+import { qwenDesignVoices, qwenSupported } from './qwen'
 import { supertonicLanguages } from './supertonic'
 
 // Voice models Piko runs itself (LocalVoices.swift): downloaded once from Hugging Face (SHA-256 checked), then free and
-// offline. Supertonic 3 (31 languages, 10 voices) and Pocket TTS by Kyutai (one model per language, 19 voices each).
-// Qwen3-TTS needs MLX (Apple Silicon only) and is left out here.
+// offline. Supertonic 3 (31 languages, 10 voices), Pocket TTS by Kyutai (one model per language, 19 voices each), Kokoro
+// (English, 28 voices, Electron only) and,
+// on Apple-Silicon Macs only, Qwen3-TTS (runs in the piko-qwen helper on MLX, see qwen.ts). Also the user's own models
+// ("Eigenes Modell hinzufügen", Mac with Apple chip): a folder on this computer or a Hugging Face link, run by the same helper.
 
 export interface ModelFile { path: string; size: number; sha256?: string; source?: string }
 /** What downloading and finding a model needs. */
 export interface Downloadable { id: string; name: string; repo: string; revision: string; files: ModelFile[] }
 export interface ListenModel extends Downloadable { blurb: string; license: string; encoder: string; decoder: string }
+export type ModelKind = 'supertonic' | 'pocket' | 'kokoro' | 'qwen' | 'qwenDesign' | 'custom'
+/** Kokoro's model file (8-bit, 92 MB; about as good as the full one and quick on the CPU). */
+export const KOKORO_MODEL = 'onnx/model_quantized.onnx'
 export interface Model {
-  id: string; name: string; blurb: string; license: string; kind: 'supertonic' | 'pocket'
+  id: string; name: string; blurb: string; license: string; kind: ModelKind
   languages: string[]; adjustableSpeed: boolean; repo: string; revision: string; files: ModelFile[]
   voices: { id: string; model: string; voiceID: string; name: string; detail: string }[]
+  /** Own model used where it lies (a folder the user picked); never deleted by Piko. */
+  path?: string
+  /** Own model: how the voice is given to it (Qwen3-TTS kinds take a speaker or a description). */
+  custom?: { type: string; speakers: string[] }
 }
 
 const supertonic: Model = (() => {
@@ -106,8 +117,139 @@ const pocketEnglish = pocket('en', 'english_2026-04', 'Pocket TTS English', 'Nat
   ['mimi_encoder.onnx', 39_768_446, '853e2ca623b8782d94c3745ec6133bfdff7ce33d9b11128bd29ea03f28d76e3d']
 ])
 
-export const models: Model[] = [pocketGerman, pocketEnglish, supertonic]
-export const modelById = (id: string): Model | undefined => models.find((m) => m.id === id)
+// MARK: Kokoro (English, Mac and Windows)
+
+/** Kokoro's English voices, best rated first (grades from the model card): id, name, female, grade, SHA-256 of the 522 KB file. */
+const kokoroVoices: [string, string, boolean, string, string][] = [
+  ['af_heart', 'Heart', true, 'A', 'd583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b'],
+  ['af_bella', 'Bella', true, 'A-', 'f69d836209b78eb8c66e75e3cda491e26ea838a3674257e9d4e5703cbaf55c8b'],
+  ['af_nicole', 'Nicole', true, 'B-', 'cd2191ab31b914ed7b318416b0e4440fdf392ddad9106a060819aa600a64f59a'],
+  ['af_aoede', 'Aoede', true, 'C+', '4a004c33430762e2461eedb2013fad808ef4ab3121f5300f554476caf58d8361'],
+  ['af_kore', 'Kore', true, 'C+', '9be5221b6a941c04b561959b8ff0b06e809444dcc4ab7e75a7b23606f691819e'],
+  ['af_sarah', 'Sarah', true, 'C+', '4409fbc125afabacc615d94db5398d847006a737b0247d6892b7a9a0007a2f0a'],
+  ['af_alloy', 'Alloy', true, 'C', 'c4a6b876047fd7fb472edf4ebd63cfac7c3b958a7cae7c106e8f038ca6308c45'],
+  ['af_nova', 'Nova', true, 'C', '18778272caa0d0eebaea251c35fd635f038434f9eee5e691d02a174bd328414f'],
+  ['af_sky', 'Sky', true, 'C-', '4435255c9744f3f31659e0d714ab7689bf65d9e77ec1cce060f083912614f0b9'],
+  ['af_jessica', 'Jessica', true, 'D', 'a240a5e3c15b43563d6e923bdca8ef5613a23471d9b77653694012435df23bd8'],
+  ['af_river', 'River', true, 'D', '00a2bcf82b1d86e8f19902ede58c65ccf6c0e43b44b7d74fad54e5d8933c9c30'],
+  ['am_fenrir', 'Fenrir', false, 'C+', 'c27989f741f7ee34d273a39d8a595cc0837d35f5ced9a29b7cc162614616df43'],
+  ['am_michael', 'Michael', false, 'C+', '1d1f21dd8da39c30705cd4c75d039d265e9bc4a2a93ed09bc9e1b1225eb95ba1'],
+  ['am_puck', 'Puck', false, 'C+', 'fcf73c989033e9233e0b98713eca600c8c74dcc1614b37009d5450ff4a2274a0'],
+  ['am_echo', 'Echo', false, 'D', '3968b92c3c4cd1c4416dbded36c13eaa388a90d5788d02a13e4d781f5f8cf3c3'],
+  ['am_eric', 'Eric', false, 'D', 'e8b5be17edd1e3636901ce7598baafe2dc8dd8ff707a0c23bf9e461add7e2832'],
+  ['am_liam', 'Liam', false, 'D', '52403be32fd047c6a44517cb0bcd6b134f2a18baa73e70ef41651e0eab921ade'],
+  ['am_onyx', 'Onyx', false, 'D', 'da5d135b424164916d75a68ffb4c2abce3d7d5ccc82dd1ee6cf447ce286145e6'],
+  ['am_santa', 'Santa', false, 'D-', '61150cf726ab6c5ed7a99f90a304f91f5a72c00c592e89ec94e5df11c319227a'],
+  ['am_adam', 'Adam', false, 'F+', '162b035ed91cfc48b6046982184c645f72edcdd1b82843347f605d7bf7b15716'],
+  ['bf_emma', 'Emma', true, 'B-', '669fe0647f9dd04fcab92f1439a40eeb4c8b4ab1f82e4996fe3d918ce4a63b73'],
+  ['bf_isabella', 'Isabella', true, 'C', '3754352c4aaa46d17f27654ab7518d65b62ad6163a0f55a5f4330c2da2c4e94f'],
+  ['bf_alice', 'Alice', true, 'D', '08afa6ba24da61ea5e8efa139e5aadc938d83f0a6da5a900adaf763ac1da5573'],
+  ['bf_lily', 'Lily', true, 'D', '5e0ee32ebe64a467124976b14e69590746f1c4ce41a12b587a50c862edfea335'],
+  ['bm_fable', 'Fable', false, 'C', 'f889083196807b4adb15e9204252165f503b8d33d3982e681c52443c49d798f1'],
+  ['bm_george', 'George', false, 'C', 'c4b235a4c1f2cd3b939fed08b899ce9385638b763f7b73a59616c4fc9bd6c9bc'],
+  ['bm_lewis', 'Lewis', false, 'D+', 'b8f671cef828c30e66fdf0b0756a76bba58f6bb3398cbbf27058642acbcedb97'],
+  ['bm_daniel', 'Daniel', false, 'D', '6b3194bbceffb746733cbc22c8f593dd44e401a71d53895a2dca891bc595a1e8']
+]
+
+const kokoro: Model = {
+  id: 'kokoro-en', name: 'Kokoro English', kind: 'kokoro', languages: ['en'], adjustableSpeed: true,
+  blurb: 'Sehr natürliches Englisch (US und UK) · 28 Stimmen · schnell, auch auf Windows',
+  license: 'Modell und Stimmen von hexgrad, Apache 2.0 – frei auch für Videos',
+  repo: 'onnx-community/Kokoro-82M-v1.0-ONNX', revision: '1939ad2a8e416c0acfeecc08a694d14ef25f2231',
+  files: [
+    { path: 'tokenizer.json', size: 3_497 },
+    { path: KOKORO_MODEL, size: 92_361_116, sha256: 'fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478' },
+    ...kokoroVoices.map(([v, , , , sha256]) => ({ path: `voices/${v}.bin`, size: 522_240, sha256 }))
+  ],
+  voices: kokoroVoices.map(([v, name, female, grade]) => ({
+    id: `kokoro-en/${v}`, model: 'kokoro-en', voiceID: v, name,
+    detail: `${female ? 'Frauenstimme' : 'Männerstimme'} · ${v.startsWith('b') ? 'britisch' : 'amerikanisch'} · Note ${grade}`
+  }))
+}
+
+// MARK: Qwen3-TTS (Mac with Apple chip)
+
+const qwenLanguages = ['de', 'en', 'fr', 'es', 'it', 'pt', 'ru', 'ja', 'ko', 'zh']
+const qwenLicense = 'Modell von Alibaba Qwen, Apache 2.0 – frei auch für Videos'
+/** Both Qwen models share their files except config.json and the weights. */
+const qwenFiles = (config: number, weights: string): ModelFile[] => [
+  { path: 'config.json', size: config },
+  { path: 'generation_config.json', size: 245 },
+  { path: 'merges.txt', size: 1_671_839 },
+  { path: 'model.safetensors', size: 2_393_308_931, sha256: weights },
+  { path: 'model.safetensors.index.json', size: 71_786 },
+  { path: 'preprocessor_config.json', size: 127 },
+  { path: 'tokenizer_config.json', size: 7_344 },
+  { path: 'vocab.json', size: 2_776_833 },
+  { path: 'speech_tokenizer/config.json', size: 2_336 },
+  { path: 'speech_tokenizer/configuration.json', size: 76 },
+  { path: 'speech_tokenizer/preprocessor_config.json', size: 234 },
+  { path: 'speech_tokenizer/model.safetensors', size: 682_293_092, sha256: '836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258' }
+]
+
+const qwenDesign: Model = {
+  id: 'qwen3-tts-design', name: 'Qwen3-TTS Stimmdesign', kind: 'qwenDesign', languages: qwenLanguages, adjustableSpeed: false,
+  blurb: 'Deutsch ohne Akzent · 6 feste Stimmen (3 Frauen, 3 Männer) oder eine eigene nach Beschreibung · braucht 16 GB Arbeitsspeicher',
+  license: qwenLicense, repo: 'mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit', revision: 'f90d617701d9f7f4ca499291e0b57f2b3c2fd2ee',
+  files: qwenFiles(5_437, '1a84179d87c972353ccdd9b48f3c4422509b3d1b11030d32358312fb0f3800d7'),
+  voices: [
+    ...qwenDesignVoices.map((v) => ({ id: `qwen3-tts-design/${v.id}`, model: 'qwen3-tts-design', voiceID: v.id, name: v.name, detail: (v.female ? 'Frauenstimme' : 'Männerstimme') + ' · ' + v.detail })),
+    { id: 'qwen3-tts-design/design', model: 'qwen3-tts-design', voiceID: 'design', name: 'Eigene Stimme', detail: 'klingt, wie du sie unter „Stimme beschreiben“ beschreibst' }
+  ]
+}
+
+const qwenCustom: Model = (() => {
+  const speakers: [string, string, boolean, string][] = [
+    ['ryan', 'Ryan', false, 'Englisch'], ['aiden', 'Aiden', false, 'Englisch'], ['serena', 'Serena', true, 'Chinesisch'],
+    ['vivian', 'Vivian', true, 'Chinesisch'], ['uncle_fu', 'Uncle Fu', false, 'Chinesisch'], ['ono_anna', 'Ono Anna', true, 'Japanisch'],
+    ['sohee', 'Sohee', true, 'Koreanisch']
+  ]
+  return {
+    id: 'qwen3-tts-1.7b', name: 'Qwen3-TTS 1.7B', kind: 'qwen', languages: qwenLanguages, adjustableSpeed: false,
+    blurb: 'Höchste Qualität, spielt Emotionen nach Anweisung · 10 Sprachen · 7 Stimmen · braucht 16 GB Arbeitsspeicher',
+    license: qwenLicense, repo: 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit', revision: '41d3337e8b7f2843a75841595fc14e4b9a7a4b96',
+    files: qwenFiles(6_058, 'b696f4bf45f54497b6de758981e76f1410bd68af05a657477dee466b0202df1a'),
+    voices: speakers.map(([id, name, female, native]) => ({ id: `qwen3-tts-1.7b/${id}`, model: 'qwen3-tts-1.7b', voiceID: id, name, detail: `${female ? 'Frauenstimme' : 'Männerstimme'} · Muttersprache ${native}` }))
+  }
+})()
+
+const builtIn: Model[] = [pocketGerman, qwenDesign, qwenCustom, pocketEnglish, kokoro, supertonic]
+
+// MARK: Own models ("Eigenes Modell hinzufügen")
+
+/** Settings key: the user's own voice models (Electron only; the Mac app has none). */
+export const customModelsKey = 'customVoiceModels'
+export interface CustomModelEntry {
+  id: string; name: string; type: string; speakers: string[]
+  /** A folder used where it lies … */
+  path?: string
+  /** … or a Hugging Face repo downloaded into our library. */
+  repo?: string; revision?: string; files?: ModelFile[]
+}
+
+function customModel(e: CustomModelEntry): Model {
+  const voices = e.type === 'voice_design'
+    ? [{ voiceID: 'design', name: 'Eigene Stimme', detail: 'klingt, wie du sie unter „Stimme beschreiben“ beschreibst' }]
+    : e.speakers.length
+      ? e.speakers.map((s) => ({ voiceID: s, name: s.split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' '), detail: 'Stimme aus dem Modell' }))
+      : [{ voiceID: 'standard', name: 'Standard', detail: 'die Stimme des Modells' }]
+  return {
+    id: e.id, name: e.name, kind: 'custom', languages: qwenLanguages, adjustableSpeed: false,
+    blurb: e.path ? `Eigenes Modell aus ${e.path}` : `Eigenes Modell von Hugging Face (${e.repo})`,
+    license: 'Lizenz laut Modell – bitte selbst prüfen', repo: e.repo ?? '', revision: e.revision ?? 'main', files: e.files ?? [],
+    path: e.path, custom: { type: e.type, speakers: e.speakers },
+    voices: voices.map((v) => ({ id: `${e.id}/${v.voiceID}`, model: e.id, ...v }))
+  }
+}
+
+export const customEntries = (): CustomModelEntry[] => (qwenSupported ? settings.get<CustomModelEntry[]>(customModelsKey, []) ?? [] : [])
+
+/** Every voice model offered on this computer: Qwen3-TTS and own models only on a Mac with Apple chip. */
+export function allModels(): Model[] {
+  const own = customEntries().map(customModel)
+  return [...builtIn.filter((m) => qwenSupported || (m.kind !== 'qwen' && m.kind !== 'qwenDesign')), ...own]
+}
+export const modelById = (id: string): Model | undefined => allModels().find((m) => m.id === id)
 
 // Speech recognition for dictation (Whisper, MIT licence; ONNX exports by onnx-community). Same download and folders
 // as the voices, but not listed among them.
@@ -166,7 +308,8 @@ const complete = (folder: string, m: Downloadable): boolean =>
   m.files.every((f) => { try { return statSync(join(folder, ...f.path.split('/'))).size === f.size } catch { return false } })
 
 /** Where a model is installed (ours first, then the Mac app's), or null. */
-export function folderOf(m: Downloadable): string | null {
+export function folderOf(m: Downloadable & { path?: string }): string | null {
+  if (m.path) return existsSync(join(m.path, 'config.json')) ? m.path : null
   const own = join(base(), m.id)
   if (complete(own, m)) return own
   const s = sharedBase()
@@ -182,7 +325,7 @@ const downloads = new Map<string, AbortController>()
 let lastSent = 0
 
 export function libraryState(): VoiceLibraryState { return { ...state, downloading: { ...state.downloading } } }
-export function refresh(): void { state.installed = [...models, ...listenModels].filter((m) => folderOf(m) !== null).map((m) => m.id); emit() }
+export function refresh(): void { state.installed = [...allModels(), ...listenModels].filter((m) => folderOf(m) !== null).map((m) => m.id); emit() }
 export function emit(force = true): void {
   const now = Date.now()
   if (!force && now - lastSent < 200) return
@@ -193,10 +336,11 @@ export function setProblem(p: string | null): void { state.problem = p; emit() }
 export function setPreview(previewing: string | null, loading: boolean): void { state.previewing = previewing; state.previewLoading = loading; emit() }
 
 export function infos(): LocalModelInfo[] {
-  return models.map((m) => ({
+  return allModels().map((m) => ({
     id: m.id, name: m.name, blurb: m.blurb, license: m.license, kind: m.kind, languages: m.languages,
     adjustableSpeed: m.adjustableSpeed, bytes: bytesOf(m), voices: m.voices.map(({ id, voiceID, name, detail }) => ({ id, voiceID, name, detail })),
-    installed: state.installed.includes(m.id), shared: isShared(m)
+    installed: state.installed.includes(m.id), shared: !m.path && isShared(m), own: m.kind === 'custom', inPlace: !!m.path,
+    describes: m.kind === 'qwen' || m.kind === 'qwenDesign' || m.kind === 'custom'
   }))
 }
 
@@ -265,11 +409,74 @@ export function download(id: string): void {
 
 export function cancelDownload(id: string): void { downloads.get(id)?.abort() }
 
-/** Removes our copy (a model from the Mac app's folder stays there). */
+/** Removes our copy (a model from the Mac app's folder stays there). An own model also leaves the list; a folder
+ * the user picked stays where it is. */
 export function remove(id: string): void {
   const m = anyModel(id)
   if (!m) return
   rmSync(join(base(), m.id), { recursive: true, force: true })
   rmSync(join(base(), m.id + '.partial'), { recursive: true, force: true })
+  if (customEntries().some((e) => e.id === id)) settings.set(customModelsKey, customEntries().filter((e) => e.id !== id))
   refresh()
+}
+
+/** Reads an own model's config.json: which Qwen3-TTS kind it is and its speakers. Throws with a clear German reason. */
+export function describeConfig(text: string): { type: string; speakers: string[] } {
+  let c: { model_type?: string; tts_model_type?: string; talker_config?: { spk_id?: Record<string, unknown> } }
+  try { c = JSON.parse(text) } catch { throw new Error('config.json ist kein gültiges JSON.') }
+  if (!c.model_type) throw new Error('In config.json fehlt „model_type“ – das ist kein Sprachmodell für mlx-audio.')
+  return { type: c.tts_model_type ?? c.model_type, speakers: Object.keys(c.talker_config?.spk_id ?? {}) }
+}
+
+/** A free id for an own model ("eigen-qwen3-tts-0-6b-base"). */
+function customId(name: string): string {
+  const slug = 'eigen-' + (name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'modell')
+  let id = slug
+  for (let i = 2; modelById(id); i++) id = `${slug}-${i}`
+  return id
+}
+
+/** "Eigenes Modell hinzufügen" from a folder on this computer (must hold config.json and the weights). */
+export function addFolder(folder: string): string {
+  if (!qwenSupported) throw new Error('Eigene Modelle laufen nur auf einem Mac mit Apple-Chip.')
+  const config = join(folder, 'config.json')
+  if (!existsSync(config)) throw new Error('In diesem Ordner liegt keine config.json – wähl den Ordner des Modells (mit config.json und .safetensors-Dateien).')
+  const { type, speakers } = describeConfig(readFileSync(config, 'utf8'))
+  if (!readdirSync(folder).some((f) => f.endsWith('.safetensors'))) throw new Error('Im Ordner fehlen die Modelldateien (.safetensors).')
+  if (customEntries().some((e) => e.path === folder)) throw new Error('Dieser Ordner ist schon in der Liste.')
+  const name = basename(folder)
+  const id = customId(name)
+  settings.set(customModelsKey, [...customEntries(), { id, name, type, speakers, path: folder }])
+  refresh()
+  return id
+}
+
+/** "Eigenes Modell hinzufügen" from a Hugging Face link ("https://huggingface.co/mlx-community/…" or "owner/name"):
+ * reads the file list, then downloads like the built-in models. */
+export async function addRepo(link: string): Promise<string> {
+  if (!qwenSupported) throw new Error('Eigene Modelle laufen nur auf einem Mac mit Apple-Chip.')
+  const match = link.trim().replace(/^https?:\/\/(www\.)?huggingface\.co\//, '').match(/^([\w.-]+)\/([\w.-]+)/)
+  if (!match) throw new Error('Das ist kein Hugging-Face-Link. Beispiel: https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit')
+  const repo = `${match[1]}/${match[2]}`
+  if (customEntries().some((e) => e.repo?.toLowerCase() === repo.toLowerCase())) throw new Error(`„${repo}“ ist schon in der Liste.`)
+  const info = await fetch(`https://huggingface.co/api/models/${repo}`)
+  if (info.status === 401 || info.status === 404) throw new Error(`Das Modell „${repo}“ gibt es nicht oder es ist nicht öffentlich.`)
+  if (!info.ok) throw new Error(`Hugging Face antwortete mit ${info.status}.`)
+  const revision = String(((await info.json()) as { sha?: string }).sha ?? 'main')
+  const tree = await fetch(`https://huggingface.co/api/models/${repo}/tree/${revision}?recursive=true`)
+  if (!tree.ok) throw new Error(`Dateiliste nicht lesbar (Hugging Face: ${tree.status}).`)
+  const entries = (await tree.json()) as { type: string; path: string; size: number; lfs?: { oid?: string; size?: number } }[]
+  const files: ModelFile[] = entries
+    .filter((e) => e.type === 'file' && !/(^|\/)(\.gitattributes|README\.md|.*\.(png|jpg|jpeg|gif|mp3|wav|md))$/i.test(e.path))
+    .map((e) => ({ path: e.path, size: e.lfs?.size ?? e.size, sha256: e.lfs?.oid }))
+  if (!files.some((f) => f.path === 'config.json')) throw new Error('In diesem Modell fehlt config.json – das ist kein Sprachmodell für mlx-audio.')
+  if (!files.some((f) => f.path.endsWith('.safetensors'))) throw new Error('Dieses Modell hat keine .safetensors-Dateien. Piko braucht eine MLX-Fassung (z. B. von „mlx-community“).')
+  const config = await fetch(`https://huggingface.co/${repo}/resolve/${revision}/config.json`)
+  if (!config.ok) throw new Error(`config.json nicht lesbar (Hugging Face: ${config.status}).`)
+  const { type, speakers } = describeConfig(await config.text())
+  const id = customId(match[2])
+  settings.set(customModelsKey, [...customEntries(), { id, name: match[2], type, speakers, repo, revision, files }])
+  refresh()
+  download(id)
+  return id
 }

@@ -1,4 +1,5 @@
-import { app, systemPreferences } from 'electron'
+import { app, dialog, systemPreferences } from 'electron'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -14,6 +15,7 @@ import { hostCall, warmHost } from './host'
 import { warmListen } from './listen'
 import * as library from './library'
 import * as local from './local'
+import { helperPath, qwenSupported, quitQwen } from './qwen'
 import { defaultVoice, speakState, stopSpeaking, systemVoices, toggle } from './speaker'
 import * as studio from './studio'
 import { elevenVoices } from './tts'
@@ -72,7 +74,7 @@ function excerpt(input: string): string {
 }
 
 let previewToken = 0
-async function preview(voiceId: string, language: string, text: string): Promise<void> {
+async function preview(voiceId: string, language: string, text: string, description = ''): Promise<void> {
   const lib = library.libraryState()
   if (lib.previewing === voiceId) { previewToken++; library.setPreview(null, false); void hostCall('stopPlay').catch(() => undefined); return }
   const my = ++previewToken
@@ -88,9 +90,11 @@ async function preview(voiceId: string, language: string, text: string): Promise
     const dir = join(app.getPath('userData'), 'Stimmproben')
     mkdirSync(dir, { recursive: true })
     let file = join(dir, `${voice.model}_${voice.voiceID}_${lang}.wav`)
-    if (words) file = join(app.getPath('temp'), `piko-probe-${Buffer.from(voiceId + lang + words).toString('base64url').slice(0, 60)}.wav`)
+    // "Stimme beschreiben" changes how a Qwen voice sounds: its samples are cached per description.
+    const how = local.describesVoice(model) ? description.trim() : ''
+    if (words || how) file = join(app.getPath('temp'), `piko-probe-${createHash('sha256').update(voiceId + '|' + lang + '|' + how + '|' + words).digest('hex').slice(0, 32)}.wav`)
     if (!existsSync(file)) {
-      const r = await local.samples(words || sampleSentence(lang), voiceId, lang)
+      const r = await local.samples(words || sampleSentence(lang), voiceId, lang, { instruction: how || null })
       writeFileSync(file, encodeWav(r.samples, r.rate))
     }
     if (my !== previewToken) return
@@ -115,9 +119,18 @@ export function startVoice(): void {
   handle('voice.library', () => library.libraryState())
   handle('voice.library.download', (id) => library.download(id))
   handle('voice.library.cancel', (id) => library.cancelDownload(id))
-  handle('voice.library.delete', (id) => { local.unload(id); library.remove(id) })
+  handle('voice.library.delete', (id) => { local.unload(id); library.remove(id); broadcast('voice.catalogChanged', catalog()) })
   handle('voice.library.clearProblem', () => library.setProblem(null))
-  handle('voice.preview', (v, l, t) => preview(v, l, t))
+  handle('voice.preview', (v, l, t, d) => preview(v, l, t, d))
+  handle('voice.qwenStatus', () => ({ supported: qwenSupported, helper: !!helperPath() }))
+  handle('voice.library.addFolder', async () => {
+    const r = await dialog.showOpenDialog({ title: 'Modell-Ordner wählen', message: 'Wähl den Ordner des Sprachmodells (mit config.json und .safetensors-Dateien).', properties: ['openDirectory'] })
+    if (r.canceled || !r.filePaths[0]) return null
+    try { library.addFolder(r.filePaths[0]); broadcast('voice.catalogChanged', catalog()); return null } catch (e) { return (e as Error).message }
+  })
+  handle('voice.library.addRepo', async (link) => {
+    try { await library.addRepo(link); broadcast('voice.catalogChanged', catalog()); return null } catch (e) { return (e as Error).message }
+  })
 
   handle('voice.studio.record', (a, c, t) => studio.record(a, c, t))
   handle('voice.studio.cancel', (a) => studio.cancel(a))
@@ -136,6 +149,7 @@ export function startVoice(): void {
   handle('voice.requestTrust', () => dictation.requestTrust())
   handle('voice.audioInfo', (p, n) => audioInfo(p, n))
 
+  app.on('will-quit', quitQwen)
   dictation.applyShortcut()
   // The page for audio, system voices and the microphone, ready before the first ▶︎.
   setTimeout(warmHost, 1500)

@@ -142,15 +142,18 @@ export async function speakAs(id: string, text: string, voiceRef: string, rate =
 
 // MARK: Files
 
+/** `style`: how to speak (Qwen3-TTS takes it as its direction); `language` overrides the guess; `expressive`: with emotion. */
+export interface SynthesizeOptions { rate?: number; outPath?: string; signal?: AbortSignal; style?: string; language?: string; expressive?: boolean }
+
 /** Renders speech to a file (m4a/wav/mp3) and returns its path; for voiceovers (module D). */
-export async function synthesizeFile(text: string, voiceRef: string, opts: { rate?: number; outPath?: string; signal?: AbortSignal } = {}): Promise<string> {
+export async function synthesizeFile(text: string, voiceRef: string, opts: SynthesizeOptions = {}): Promise<string> {
   const ref = parseVoiceRef(resolveVoice(voiceRef))
   const speed = opts.rate && opts.rate > 0 ? opts.rate : 1
   const spoken = plainFromMarkdown(text)
   const hasFfmpeg = !!ffmpeg()
   const out = opts.outPath ?? tempFile(ref.engine === 'openai' || ref.engine === 'elevenlabs' ? 'mp3' : hasFfmpeg ? 'm4a' : isMac && ref.engine === 'system' ? 'aiff' : 'wav')
   if (ref.engine === 'local') {
-    const r = await local.samples(spoken, ref.voice, detectLanguage(spoken), { speed, signal: opts.signal })
+    const r = await local.samples(spoken, ref.voice, opts.language || detectLanguage(spoken), { speed, signal: opts.signal, instruction: opts.style ?? null, expressive: opts.expressive })
     return writeSamples(r.samples, r.rate, out)
   }
   if (ref.engine === 'system') {

@@ -118,3 +118,23 @@ export function clock(seconds: number): string {
   const h = Math.floor(total / 3600), m = Math.floor(total / 60) % 60, s = total % 60
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${Math.floor(total / 60)}:${String(s).padStart(2, '0')}`
 }
+
+/**
+ * Background music under a finished video: looped to the video's length, ducked while the voice speaks (sidechain),
+ * faded in over 1 s and out over the last 3 s (like MoneyPrinterTurbo). The picture is copied, not re-encoded.
+ */
+export async function mixMusic(video: string, music: string, volume: number, output: string, signal?: AbortSignal): Promise<void> {
+  const info = await probe(video)
+  if (!info || info.duration <= 0) throw new Error('Die Länge des Videos ließ sich nicht lesen.')
+  const d = info.duration
+  const fadeOut = Math.max(0, d - 3).toFixed(2)
+  const bed = `[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${volume.toFixed(3)},afade=t=in:d=1,afade=t=out:st=${fadeOut}:d=3`
+  const filter = info.hasAudio
+    ? `[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voice][key];${bed}[bed];` +
+      '[bed][key]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=350[duck];' +
+      '[voice][duck]amix=inputs=2:duration=first:normalize=0[a]'
+    : `${bed}[a]`
+  mkdirSync(dirname(output), { recursive: true })
+  await ffmpeg(['-i', video, '-stream_loop', '-1', '-i', music, '-filter_complex', filter, '-map', '0:v', '-map', '[a]',
+    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', d.toFixed(3), '-movflags', '+faststart', output], { signal })
+}

@@ -1,6 +1,7 @@
 // Module "video" (see desktop/SWARM.md): TikTok projects and their pipeline, the video studio, "Video schauen",
 // voiceovers and the Higgsfield balance. Called once at start, after the database is open.
 import { handle } from '../ipc'
+import { quietHyperframes } from './hyperframes'
 import { registerTools } from '../tools/registry'
 import { folders } from '../db'
 import { duration, thumbnail } from './ffmpeg'
@@ -11,6 +12,7 @@ import * as studio from './studio'
 import { balanceState, refresh } from './higgsfield'
 import { watchVideoTool } from './watch'
 import { voiceoverTool } from './voiceover'
+import { refine } from './refine'
 
 function folderOf(id: string): NonNullable<ReturnType<typeof folders.get>> {
   const f = folders.get(id)
@@ -19,6 +21,7 @@ function folderOf(id: string): NonNullable<ReturnType<typeof folders.get>> {
 }
 
 export function startVideo(): void {
+  quietHyperframes()
   // TikTok projects
   handle('video.tiktok.get', (folderId) => tiktok.projectFor(folderOf(folderId)))
   handle('video.tiktok.save', (folderId, project) => tiktok.saveProject(project, folderOf(folderId)))
@@ -26,6 +29,7 @@ export function startVideo(): void {
   handle('video.tiktok.complete', (leadId, project, removed) => tiktok.completeSetup(leadId, project, removed))
   handle('video.tiktok.saveFirstPart', (leadId, first) => pipeline.saveFirstPart(leadId, first))
   handle('video.tiktok.addReference', (folderId, source) => tiktok.addReference(folderOf(folderId), source))
+  handle('video.tiktok.addMusic', (folderId, source) => tiktok.addMusic(folderOf(folderId), source))
   handle('video.tiktok.root', (folderId) => folderRoot(folderOf(folderId)))
   handle('video.tiktok.access', () => tiktok.access())
   handle('video.tiktok.stylePreview', (name) => tiktok.stylePreview(name))
@@ -38,7 +42,13 @@ export function startVideo(): void {
   handle('video.tiktok.approve', (leadId) => pipeline.approve(leadId))
   handle('video.tiktok.revise', (leadId, feedback) => pipeline.revise(leadId, feedback))
   handle('video.tiktok.retry', (leadId) => pipeline.retry(leadId))
+  handle('video.tiktok.continue', (leadId) => pipeline.continueStep(leadId))
   handle('video.tiktok.cancel', (folderId) => pipeline.cancel(folderId))
+  handle('video.tiktok.finishPart', (leadId, number, points) => pipeline.finishPart(leadId, number, points))
+  handle('video.tiktok.improveVideo', (leadId, points) => pipeline.improveVideo(leadId, points))
+  handle('video.tiktok.deletePart', (folderId, number) => pipeline.deletePart(folderOf(folderId), number))
+  handle('video.tiktok.feedbackInfo', (folderId) => pipeline.feedbackInfo(folderOf(folderId)))
+  handle('video.tiktok.refine', (kind, project, text, partNumber) => refine(kind, project, text, partNumber))
 
   // Files
   handle('video.thumbnail', (path, side) => thumbnail(path, side ?? 480))

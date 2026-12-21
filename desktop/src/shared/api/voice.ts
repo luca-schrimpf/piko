@@ -46,7 +46,7 @@ export interface LocalModelInfo {
   name: string
   blurb: string
   license: string
-  kind: 'supertonic' | 'pocket'
+  kind: 'supertonic' | 'pocket' | 'kokoro' | 'qwen' | 'qwenDesign' | 'custom'
   languages: string[]
   adjustableSpeed: boolean
   bytes: number
@@ -54,6 +54,12 @@ export interface LocalModelInfo {
   installed: boolean
   /** Read from the Mac app's folder (~/Library/Application Support/Piko/Stimmen): usable, not deleted from here. */
   shared: boolean
+  /** Added by the user ("Eigenes Modell hinzufügen"). */
+  own: boolean
+  /** Own model used where it lies (a folder the user picked): removing only takes it off the list. */
+  inPlace: boolean
+  /** Takes "Stimme beschreiben" and stage directions (Qwen3-TTS, own models). */
+  describes: boolean
 }
 
 export interface VoiceLibraryState {
@@ -132,6 +138,18 @@ export function dictationAccelerator(s: DictationShortcut): string {
   }
 }
 
+/** Starting points for "Stimme beschreiben" (QwenSpeech.templates). */
+export const qwenTemplates: { name: string; text: string }[] = [
+  { name: 'Natürlich', text: 'Natürlich und entspannt, ruhiges Tempo, wie im Gespräch.' },
+  { name: 'Energiegeladen', text: 'Sehr begeistert und schnell, lächelt hörbar, betont Zahlen stark.' },
+  { name: 'Storytime', text: 'Ruhig und vertraut, als würde man einer Freundin ein Geheimnis erzählen, mit kurzen Pausen für Spannung.' },
+  { name: 'Fakten und Wissen', text: 'Klar und selbstbewusst, mittleres Tempo, leicht erstaunt bei überraschenden Fakten.' },
+  { name: 'Comedy', text: 'Locker und ironisch, übertrieben dramatisch bei Pointen.' },
+  { name: 'Motivation', text: 'Kraftvoll, langsam und eindringlich, steigert sich zum Schluss.' },
+  { name: 'Nachrichten', text: 'Sachlich, deutlich und neutral wie ein Nachrichtensprecher, gleichmäßiges Tempo.' },
+  { name: 'ASMR / Chill', text: 'Leise, warm und fast flüsternd, sehr langsam und entspannt.' }
+]
+
 /** Settings keys (UserDefaults keys of the Mac app). */
 export const voiceKeys = {
   defaultVoice: 'defaultVoice',
@@ -145,6 +163,7 @@ export const voiceKeys = {
   studioChoice: (agentId: string) => 'voiceStudioChoice.' + agentId,
   studioSpeed: (agentId: string) => 'voiceStudioSpeed.' + agentId,
   studioLanguage: (agentId: string) => 'voiceStudioLanguage.' + agentId,
+  studioDescription: (agentId: string) => 'voiceStudioDescription.' + agentId,
   /** Speech recognition: '' = automatic (on this computer when a model is loaded, else OpenAI), 'local', 'openai'. */
   listenEngine: 'listenEngine',
   /** Which Whisper model ('' = the best loaded one). */
@@ -176,11 +195,16 @@ declare module '../ipc' {
     'voice.library.delete': (modelId: string) => Promise<void>
     'voice.library.clearProblem': () => Promise<void>
     /** ▶︎ of a Piko voice on the start of `text` (or a stock sentence); again = stop. */
-    'voice.preview': (voiceId: string, language: string, text: string) => Promise<void>
+    'voice.preview': (voiceId: string, language: string, text: string, description?: string) => Promise<void>
 
     /** "Einsprechen": records `text` with a Piko voice into the agent's "Sprecher" folder and adds it to the chat. */
     'voice.studio.record': (agentId: string, chatId: string | null, text: string) => Promise<{ path: string; messageId: string } | null>
     'voice.studio.cancel': (agentId: string) => Promise<void>
+    /** "Eigenes Modell hinzufügen": a folder (picked in a dialog) or a Hugging Face link; null = done, else the problem. */
+    'voice.library.addFolder': () => Promise<string | null>
+    'voice.library.addRepo': (link: string) => Promise<string | null>
+    /** Qwen3-TTS and own models run here (Mac with Apple chip), and the helper is part of this build. */
+    'voice.qwenStatus': () => Promise<{ supported: boolean; helper: boolean }>
     'voice.studio.state': (agentId: string) => Promise<StudioState>
 
     /** Microphone permission (asks on the Mac). */

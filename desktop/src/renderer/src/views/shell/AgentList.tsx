@@ -27,6 +27,7 @@ export function AgentList({ selectedAgentId, onSelect }: { selectedAgentId: stri
   const [renaming, setRenaming] = useState<AgentFolder | null>(null)
   const [knowledgeOf, setKnowledgeOf] = useState<string | null>(null)
   const [toDelete, setToDelete] = useState<Agent | null>(null)
+  const [folderToDelete, setFolderToDelete] = useState<AgentFolder | null>(null)
   const [newTikTok, setNewTikTok] = useState(false)
   const [dragId, setDragId] = useState<string | null>(null)
   const [dropAt, setDropAt] = useState<string | null>(null)
@@ -84,7 +85,7 @@ export function AgentList({ selectedAgentId, onSelect }: { selectedAgentId: stri
     { label: 'Wissen anzeigen', icon: 'library', onClick: () => setKnowledgeOf(f.id) },
     { separator: true },
     { label: 'Umbenennen …', onClick: () => setRenaming(f) },
-    { label: 'Ordner löschen', danger: true, onClick: () => void invoke('db.folders.delete', f.id) }
+    { label: f.kind === 'tiktok' ? 'Projekt löschen …' : 'Ordner löschen …', danger: true, onClick: () => setFolderToDelete(f) }
   ])
 
   const agentMenu = (e: React.MouseEvent, a: Agent): void => openAt(e, [
@@ -175,11 +176,23 @@ export function AgentList({ selectedAgentId, onSelect }: { selectedAgentId: stri
       {renaming && <Prompt title="Ordner umbenennen" initial={renaming.name} action="Sichern" onClose={() => setRenaming(null)}
         onSubmit={(name) => void invoke('db.folders.patch', renaming.id, { name })} />}
       {knowledgeOf && <FolderKnowledgeSheet folderId={knowledgeOf} onClose={() => setKnowledgeOf(null)} />}
-      {toDelete && <Confirm title={`„${toDelete.name}“ löschen?`} message="Das lässt sich nicht rückgängig machen." action="Agent und alle Chats löschen"
+      {toDelete && <Confirm title={`„${toDelete.name}“ löschen?`} message="Alle Chats werden gelöscht. Der Ordner des Agenten kommt in den Papierkorb." action="Agent und alle Chats löschen"
         onClose={() => setToDelete(null)} onConfirm={() => {
           if (selectedAgentId === toDelete.id) { const m = agents.find((a) => a.isMain); if (m) onSelect(m.id) }
           void invoke('db.agents.delete', toDelete.id)
         }} />}
+      {folderToDelete && (() => {
+        const inside = agents.filter((a) => a.folderId === folderToDelete.id && !a.isMain)
+        const names = inside.map((a) => a.name).join(', ')
+        return <Confirm title={`„${folderToDelete.name}“ löschen?`}
+          message={(inside.length ? `Auch ${inside.length === 1 ? 'dieser Agent wird' : 'diese Agenten werden'} mit allen Chats gelöscht: ${names}. ` : '') +
+            'Der gemeinsame Ordner und die Ordner der Agenten kommen in den Papierkorb.'}
+          action={inside.length ? 'Ordner und Agenten löschen' : 'Ordner löschen'}
+          onClose={() => setFolderToDelete(null)} onConfirm={() => {
+            if (inside.some((a) => a.id === selectedAgentId)) { const m = agents.find((a) => a.isMain); if (m) onSelect(m.id) }
+            void invoke('db.folders.delete', folderToDelete.id)
+          }} />
+      })()}
       {newTikTok && <NewTikTokProject onClose={() => setNewTikTok(false)} onCreated={(id) => onSelect(id)} />}
     </div>
   )

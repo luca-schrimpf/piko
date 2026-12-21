@@ -35,6 +35,8 @@ import { preferSubscription, runChain, runTeam } from './team'
 
 export const maxToolRounds = 12
 export const helperRounds = 24
+export const coderRounds = 80
+const roundLimit = (agent: Agent): number => (S.isHelper(agent.id) ? helperRounds : isCoder(agent) ? coderRounds : maxToolRounds)
 const webSearchPriceUSD = 0.01
 export const delegationChatTitle = 'Aufträge von Piko'
 
@@ -229,7 +231,7 @@ export function finish(agent: Agent, outcome: Outcome, provider: Provider): void
   } else if (outcome.lastStop === 'refusal' && !outcome.wroteSomething) {
     S.fail(id, rtError(`${providerInfo[provider].displayName} hat diese Anfrage aus Sicherheitsgründen abgelehnt. Formuliere sie anders oder wähle ein anderes Modell.`))
   } else if (outcome.lastStop === 'tool_use' && !outcome.cancelled) {
-    S.fail(id, rtError(`${agent.name} hat nach ${S.isHelper(id) ? helperRounds : maxToolRounds} Werkzeug-Runden aufgehört. Schreib „weiter“, wenn er fortfahren soll.`))
+    S.fail(id, rtError(`${agent.name} hat nach ${roundLimit(agent)} Werkzeug-Runden aufgehört. Schreib „weiter“, wenn er fortfahren soll.`))
   } else if (outcome.cancelled) {
     S.setMood(id, null)
   } else {
@@ -286,7 +288,7 @@ async function loop(agent: Agent, chat: Chat, store: Store, route: Route, ctx: R
     const transcript: Record<string, unknown>[] = provider === 'anthropic' ? anthropic.messagesFrom(turns) : openai.inputFrom(turns)
     let container: string | null = null
     const externalRows = new Map<string, { row: Row; name: string }>()
-    const maxRounds = S.isHelper(agentId) ? helperRounds : maxToolRounds
+    const maxRounds = roundLimit(agent)
 
     rounds: for (let round = 0; round < maxRounds; round++) {
       let segment: Row | null = null

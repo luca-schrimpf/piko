@@ -29,14 +29,22 @@ export function choice(agentId: string): string {
     const model = library.modelById(m)
     if (model && library.folderOf(model)) return stored
   }
-  const installed = library.models.find((m) => library.folderOf(m))
-  return installed ? installed.voices[0].id : stored || library.models[0].voices[0].id
+  const models = library.allModels()
+  const installed = models.find((m) => library.folderOf(m))
+  return installed ? installed.voices[0].id : stored || models[0].voices[0].id
 }
 
-/** Measured on an M-series Mac: Supertonic about a quarter of the audio's length, Pocket TTS about a fifth plus loading. */
-export function estimate(kind: 'supertonic' | 'pocket', text: string, speed: number): number {
-  return kind === 'supertonic' ? 1 + text.length / 15 * 0.27 / speed : 3 + text.length / 15 * 0.2
+/** Measured on an M-series Mac: Supertonic about a quarter of the audio's length, Pocket TTS about a fifth plus loading,
+ * Qwen3-TTS about real time plus loading the model. */
+export function estimate(kind: library.ModelKind, text: string, speed: number): number {
+  if (kind === 'supertonic') return 1 + text.length / 15 * 0.27 / speed
+  if (kind === 'pocket') return 3 + text.length / 15 * 0.2
+  if (kind === 'kokoro') return 2 + text.length / 15 * 0.25 / speed
+  return 15 + text.length / 15
 }
+
+/** "Stimme beschreiben" in the studio, per agent (VoiceStudioSession.voiceDescription); for Qwen3-TTS and own models. */
+export const description = (agentId: string): string => settings.get<string>(voiceKeys.studioDescription(agentId), '') ?? ''
 
 const fileSafe = (name: string): string => {
   const cleaned = name.replace(/[^\p{L}\p{N} \-_.]/gu, '-').trim()
@@ -69,7 +77,7 @@ export async function record(agentId: string, chatId: string | null, input: stri
     const folder = join(workspaceOf(agent).root, 'Sprecher')
     mkdirSync(folder, { recursive: true })
     file = join(folder, `${stamp()} ${fileSafe(voice.name)}.${ffmpeg() ? 'm4a' : 'wav'}`)
-    const r = await local.samples(text, stored, lang, { speed, signal: abort.signal })
+    const r = await local.samples(text, stored, lang, { speed, signal: abort.signal, instruction: description(agentId) })
     if (abort.signal.aborted) return null
     file = await writeSamples(r.samples, r.rate, file)
     if (abort.signal.aborted) { rmSync(file, { force: true }); return null }

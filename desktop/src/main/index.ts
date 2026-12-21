@@ -2,10 +2,11 @@ import { app, dialog, nativeImage, shell } from 'electron'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { openDatabase, registerDatabase } from './db'
 import { broadcast, handle } from './ipc'
 import { fixPath, home, pikoRoot } from './platform'
+import { fileURL, handleFileScheme, registerFileScheme } from './files'
+import { registerRemoval } from './removal'
 import { registerSecrets } from './secrets'
 import { mainWindow, showMain } from './windows'
 import { startRuntime } from './runtime'
@@ -34,6 +35,7 @@ if (devLauncher) {
   app.exit(0)
 } else if (!app.requestSingleInstanceLock()) app.quit()
 app.setAppUserModelId('de.piko.app')
+registerFileScheme()
 let quitting = false
 
 function registerApp(): void {
@@ -53,7 +55,7 @@ function registerApp(): void {
     return r.canceled ? [] : r.filePaths
   })
   handle('app.readTextFile', (p) => (existsSync(p) ? readFileSync(p, 'utf8') : null))
-  handle('app.fileURL', (p) => pathToFileURL(p).href)
+  handle('app.fileURL', (p) => fileURL(p))
   handle('app.quit', () => { quitting = true; app.quit() })
   handle('app.showMainWindow', (o) => { showMain(); if (o) broadcast('app.navigate', o) })
 }
@@ -75,7 +77,9 @@ if (!devLauncher) void app.whenReady().then(() => {
   fixPath()
   openDatabase()
   registerDatabase()
+  registerRemoval()
   registerSecrets()
+  handleFileScheme()
   registerApp()
   for (const [name, start] of [['runtime', startRuntime], ['shell', startShell], ['voice', startVoice], ['video', startVideo], ['library', startLibrary], ['delivery', startDelivery]] as const) {
     try { start() } catch (e) { console.error(`[${name}] start failed`, e) }

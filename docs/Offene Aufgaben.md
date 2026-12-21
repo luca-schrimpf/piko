@@ -5,9 +5,16 @@ tags: [piko, todo]
 Zurück: [[Piko]]
 
 1. **Chat echt testen (Mac):** Tool-Freigaben, Stopp, Coding-Agent. Token: Einstellungen → KI-Anbieter → Claude (Abo).
-2. **Video & TikTok live:** Higgsfield-Konto, echte Dateien, kompletter KI-Lauf bis zum Video.
+2. **Video & TikTok live:** neue Einrichtung in der Dev-App ansehen (Piko Dev neu starten, damit „Mit KI schärfen“ geht), dann kompletter KI-Lauf bis zum Video. Higgsfield-Konto.
+   - Aus [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) (MIT) übernommen: Untertitel-Takt, Hintergrundmusik, Stock-Material als Zusatzquelle. Live prüfen: Stock mit echtem Pexels-/Pixabay-Schlüssel, Musik und Untertitel in einem echten Part.
+   - Aus [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache-2.0, nur kostenlose Teile): Untertitel-Stile, Sicherheitszone, `check`, eigener Stil. Live prüfen: ein Part mit Untertitel-Stil (zweiter Durchgang über das Video), ein Part mit eigenem Stil. Windows braucht Node.js 22.19+.
+   - Feedback-Schritt live prüfen: Punkte umsetzen lassen, Datei `Wissen/Video-Feedback.md`, nächster Part beachtet sie. Später: direkt auf TikTok hochladen.
+   - Später: mehrere Parts am Stück erstellen lassen.
 3. **Windows-Feinschliff** (ganz am Ende): `.cmd`-Shims und Quoting, `claude.exe` finden, Text einfügen per `SendKeys`, Diktat-Kürzel, Tray-Icon, `titleBarOverlay`, Schnellfenster-Kürzel, Segoe UI Variable.
 4. **Windows-Installer:** x64-Installation, Deinstallation, echtes GitHub-Release.
 5. **Erstes Release:** Repo privat oder öffentlich klären, `package-lock.json` committen, Tag setzen, Update bei Kollegen prüfen. Siehe [[Release und Update]].
 6. **Später:** Import der Swift-Daten (Agenten, Chats), Kalender/Erinnerungen auf Windows, Mac-Developer-ID.
 7. **Aufräumen:** `desktop/dist/Piko-0.1.2-*` und `mac-arm64` löschen, sobald das Release hochgeladen ist.
+8. **Löschen live prüfen:** In der Dev-App einen Test-Agenten und einen Test-Ordner löschen und schauen, ob die Ordner im Papierkorb landen (nur wenn die Swift-App nicht läuft). Alte Reste in `~/Piko` erst nach Rückfrage entfernen.
+9. **Qwen3-TTS im TikTok-Schritt „Stimme“ live ansehen** (in einem echten TikTok-Projekt; Einstellungen und Proben sind getestet). Vor `npm run dist:mac` immer `scripts/build-qwen-helper.sh` laufen lassen.
+10. **Kokoro auf Windows prüfen** (UTM Win11 ARM): Modell laden, Probe hören. Auf dem Mac getestet, siehe [[Module und Stand#Kokoro (Englisch, Mac und Windows)]].
