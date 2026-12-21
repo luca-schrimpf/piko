@@ -210,3 +210,5 @@ App mit `npx electron-vite dev -- --remote-debugging-port=9222` starten (im Hint
   - Gefunden: Diktat braucht einen OpenAI-Key (Problem 7), das ist die nächste Aufgabe.
 
 - **20.12. abends:** Swarm beendet, ab jetzt eine KI. Nächster Schritt: fehlende Stimmen-Ansichten (Aufgabe 3), weil der echte Chat-Test (Aufgabe 1) ein Token braucht, das der Nutzer selbst eingibt.
+
+- TikTok: siehe Module und Stand. Bei Änderungen des Hauptprozesses Piko Dev neu starten.

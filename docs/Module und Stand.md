@@ -32,6 +32,12 @@ Zurück: [[Piko]] · Stand nach `HANDOFF.md` (20.12.2026)
 
 Pikos Vorschläge enthalten eine Bildidee für den Einstieg. Das neue Skript enthält pro Szene **Bild**, **Bewegung**, **Einblendung** und **Sprechertext**. Der Bildplan wird mit dem Skript geprüft. Der Animator erhält ihn mit den einzelnen Aufnahmedauern. Wenn eine automatische Verlängerung den Bildplan ändert, kommt das Skript zur erneuten Prüfung zurück. Ältere Skripte mit den Feldern „Bild“ und „Sprecher“ lassen sich weiterhin öffnen und verwenden.
 
+## Figuren (Referenz-Characters)
+
+- Im Stil-Schritt, Teil 3 „Figuren“ (optional, für Vorlagen und eigene Stile gleich): „Figur hinzufügen“ mit Name, Beschreibung, mehreren Bildern (Auswahl oder hineinziehen) und Haken „Hauptcharakter – muss in jedem Video vorkommen“ (nur eine Figur zur Zeit). Projektfeld `characters` in `TikTok-Projekt.json`, Bilder in `Figuren/` im Projektordner; alte Projekte öffnen weiter.
+- `characterRules` (`shared/api/video.ts`) geht in die Ideen-Vorschläge, den Skript-Auftrag (feste Rolle im Bildplan) und den Video-Auftrag (Bilder ansehen, gleich aussehen lassen, Hauptcharakter in Hook und Schluss) sowie in `Projekt-Einstellungen.md`.
+- Offen: live in der Dev-App ansehen und einen Part mit Hauptcharakter bauen lassen.
+
 ## Blender (3D mit Blender)
 
 - Im Stil-Schritt der Einrichtung gibt es „Render-Art“: „Animation (Standard)“ oder „3D mit Blender“. Projektfeld `renderer` (`'animation' | 'blender'`, Standard `animation`) in `TikTok-Projekt.json`; die Swift-App kennt es nicht.
@@ -53,3 +59,5 @@ Pikos Vorschläge enthalten eine Bildidee für den Einstieg. Das neue Skript ent
 - **Geprüft (Mac):** Download, Proben Heart und Fable, Whisper erkennt „2026“, „3,50 Dollar“, „Mr. Smith“ richtig. Etwa dreimal schneller als Echtzeit. **Nicht geprüft:** Windows.
 - **Lizenz-Hinweis:** eSpeak NG selbst steht unter GPL-3 (wie die ffmpeg-Builds, die Piko schon mitliefert).
 - **Kein Deutsch:** Kokoro hat keine deutschen Stimmen. Spanisch, Französisch, Italienisch, Portugiesisch und Hindi gäbe es mit eSpeak auch, sind aber noch nicht eingebaut.
+
+- TikTok: Längenspannen verwenden beide Grenzen. Erkannte Sprechfassungen sind vor automatischen Längenrunden geschützt. Regiecheck vor der Aufnahme, Szenenprobe mit bestätigter Qwen-Vorlage. Tempo und Lautstärke über ffmpeg, keine echte Lach- oder Flüstersynthese.

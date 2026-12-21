@@ -4,7 +4,7 @@ import { basename, extname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { newAgent, newFolder, type Agent, type AgentFolder } from '@shared/models'
 import {
-  type AIAccess, type TikTokProject, type TikTokVoiceSelection, MUSIC_FOLDER, TIKTOK_FILE, TIKTOK_LEAD_NAME, TIKTOK_REFERENCES, TIKTOK_SUMMARY, findLanguage, findStyle,
+  type AIAccess, type TikTokProject, type TikTokVoiceSelection, MUSIC_FOLDER, TIKTOK_FILE, TIKTOK_LEAD_NAME, TIKTOK_REFERENCES, TIKTOK_CHARACTERS, TIKTOK_SUMMARY, characterImages, characterRules, findLanguage, findStyle,
   formatLabel, isAbo, isKnownModel, languageCode, lengthText, normalizeProject, projectSummary, providerOf, recommendedStory,
   recommendedVideo, storyText, styleText, tiktokModel, videoText, STYLE_SOURCES, SUBSCRIPTION_PREFIX
 } from '@shared/api/video'
@@ -87,6 +87,17 @@ export function addReference(folder: AgentFolder, source: string): string {
   while (existsSync(target)) target = join(dir, `${base} ${n++}${ext}`)
   copyFileSync(source, target)
   return `${TIKTOK_REFERENCES}/${basename(target)}`
+}
+
+export function addCharacterImage(folder: AgentFolder, source: string): string {
+  const dir = join(folderRoot(folder), TIKTOK_CHARACTERS)
+  mkdirSync(dir, { recursive: true })
+  const ext = extname(source) || '.png'
+  const base = basename(source, extname(source))
+  let target = join(dir, base + ext), n = 2
+  while (existsSync(target)) target = join(dir, `${base} ${n++}${ext}`)
+  copyFileSync(source, target)
+  return `${TIKTOK_CHARACTERS}/${basename(target)}`
 }
 
 export function addMusic(folder: AgentFolder, source: string): string {
@@ -178,6 +189,10 @@ export function completeSetup(leadId: string, draft: TikTokProject, removed: str
       !filename.includes('\\') && extra === undefined && !project.referenceImages.includes(path)) {
       removeReference(folder, path)
     }
+    if (directory === TIKTOK_CHARACTERS && filename && filename !== '.' && filename !== '..' &&
+      !filename.includes('\\') && extra === undefined && !characterImages(project).includes(path)) {
+      removeReference(folder, path)
+    }
     if (directory === MUSIC_FOLDER && filename && filename !== '.' && filename !== '..' &&
       !filename.includes('\\') && extra === undefined && !project.musicTracks.includes(path)) {
       removeReference(folder, path)
@@ -217,7 +232,7 @@ export function helperSetup(project: TikTokProject, folder: AgentFolder, purpose
       : `Eigener Stil „${styleText(project)}“: bau den Look nach den Referenzbildern ${project.referenceImages.join(', ')} in diesem Ordner nach. ${project.customStyleNotes}`
     const note = 'Du baust die Videos dieses TikTok-Projekts als Coding-Agent: als Animation im Code, gerendert zu einer MP4-Datei ' +
       `(keine KI-Videogenerierung wie Higgsfield). ${style} Format ${project.format} (${formatLabel(project.format)}), ` +
-      `Videolänge ${lengthText(project)}. Sprechertext und Stimme kommen von Regie. Jedes fertige Video kommt nach Parts/Part NN/Video/, deine Arbeitsdateien nach Parts/Part NN/Arbeitsdateien/.`
+      `Videolänge ${lengthText(project)}. ${characterRules(project, true).replace(/^- /, '')} Sprechertext und Stimme kommen von Regie. Jedes fertige Video kommt nach Parts/Part NN/Video/, deine Arbeitsdateien nach Parts/Part NN/Arbeitsdateien/.`
     return { model, projectPath: root, note }
   }
   if (!isKnownModel(project.storyModel)) return { model: null, projectPath: '', note: '' }

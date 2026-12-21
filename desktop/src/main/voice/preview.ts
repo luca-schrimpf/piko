@@ -1,6 +1,6 @@
 import { app } from 'electron'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { hostCall } from './host'
@@ -48,11 +48,14 @@ export async function previewVoice(voiceId: string, language: string, text: stri
     let file = join(dir, `${voice.model}_${voice.voiceID}_${lang}.wav`)
     // "Stimme beschreiben" changes how a Qwen voice sounds: its samples are cached per description.
     const how = ref?.instruction ?? (local.describesVoice(model) ? description.trim() : '')
-    if (approved) file = approved.audio
+    if (approved && words && !asReference) {
+      const key = createHash('sha256').update('regie1|' + voiceId + lang + words).update(readFileSync(approved.audio)).digest('hex')
+      file = join(app.getPath('temp'), 'piko-szene-' + key + '.wav')
+    } else if (approved) file = approved.audio
     else if (ref) file = ref.preview
     else if (words || how) file = join(app.getPath('temp'), `piko-probe-${createHash('sha256').update(voiceId + '|' + lang + '|' + how + '|' + words).digest('hex').slice(0, 32)}.wav`)
     if (!existsSync(file)) {
-      const r = await local.samples(words || sampleSentence(lang), voiceId, lang, { instruction: how || null, exactVoice: true })
+      const r = await local.samples(words || sampleSentence(lang), voiceId, lang, { instruction: how || null, exactVoice: true, reference: approved ?? undefined })
       if (!r.samples.length) throw new Error('Das Sprachmodell hat keinen Ton erzeugt.')
       writeFileSync(file, encodeWav(r.samples, r.rate))
     }

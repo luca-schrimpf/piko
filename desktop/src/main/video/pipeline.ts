@@ -1,5 +1,5 @@
 import { app, shell } from 'electron'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, fstatSync, lstatSync, openSync, readSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import extract from 'extract-zip'
@@ -7,15 +7,16 @@ import { newAgent, type Agent, type AgentFolder } from '@shared/models'
 import {
   type PartFiles, type PartKind, type PipelineState, type Script, type TikTokPart, type TikTokProject,
   ANTIALGORITHM_ID, ANTIALGORITHM_REPO, STOCK_FOLDER, STYLE_SOURCES, TIKTOK_REFERENCES, WORK_FOLDER, findStyle, formatLabel,
-  CAPTION_STYLES, CAPTION_WORDS_FILE, FEEDBACK_FILE, isAbo, formatSeconds, isOwnVoice, isWork, lengthText as lengthTextOf, maxSeconds, parseBeginnings, parseScript, partFolderName, projectSummary, providerOf,
-  spokenCharacters, styleText
+  CAPTION_STYLES, CAPTION_WORDS_FILE, FEEDBACK_FILE, isAbo, formatSeconds, isOwnVoice, isWork, lengthText as lengthTextOf, minSeconds, maxSeconds, typicalSeconds, parseBeginnings, parseScript, partFolderName, projectSummary, providerOf,
+  spokenCharacters, styleText, characterRules
 } from '@shared/api/video'
 import { agents, settings } from '../db'
 import { broadcast } from '../ipc'
 import { runPrompt } from '../runtime/service'
 import { projectVoiceReference, requireLocalVoice, supportsVoiceReference, synthesize } from '../voice/service'
 import { folderRoot, mtime } from './paths'
-import { duration, mixMusic, muxNarration } from './ffmpeg'
+import { duration, mixMusic, muxNarration, probe, detectExportIssues } from './ffmpeg'
+import { readableCopy } from './readable'
 import { writeSubtitles } from './subtitles'
 import { fetchHyperframesSkills } from './hyperframes'
 import { BLENDER_MISSING, blenderImproveRule, blenderPath, blenderRules } from './blender'
@@ -55,13 +56,13 @@ function estimateFor(stage: Timed, p: TikTokProject): number {
   const past = settings.get<Record<string, number[]>>(DURATION_KEY, {})?.[stage] ?? []
   const sorted = [...past].sort((a, b) => a - b)
   const rate = sorted.length ? sorted[Math.floor(sorted.length / 2)] : FIRST_GUESS[stage]
-  return Math.max(30, Math.round(rate * targetSeconds(p)))
+  return Math.max(30, Math.round(rate * typicalSeconds(p)))
 }
 
 function rememberDuration(stage: Timed, seconds: number, p: TikTokProject): void {
   if (seconds < 5) return
   const all = settings.get<Record<string, number[]>>(DURATION_KEY, {}) ?? {}
-  all[stage] = [...(all[stage] ?? []), seconds / Math.max(5, targetSeconds(p))].slice(-7)
+  all[stage] = [...(all[stage] ?? []), seconds / Math.max(5, typicalSeconds(p))].slice(-7)
   settings.set(DURATION_KEY, all)
 }
 
@@ -242,6 +243,37 @@ function tidyVideoFolder(part: TikTokPart, folder: AgentFolder): void {
   }
 }
 
+export async function exportCopy(folder: AgentFolder, number: number): Promise<string> {
+  const part = projectFor(folder).parts.find(x => x.number === number && x.stage === 'done')
+  const original = part && video(part, folder)
+  if (!part || !original || isRunning(folder.id)) throw new Error('Warte, bis die Videoproduktion abgeschlossen ist.')
+  const dir = partDir(part, folder)
+  return readableCopy(dir, original, join(dir, WORK_FOLDER, 'Ohne Untertitel.mp4'), recordings(part, folder),
+    parseScript(readScript(part, folder)).scenes.map(scene => scene.narration))
+}
+
+/** Check on opening a finished detail, never while rendering or for every gallery thumbnail. */
+export async function checkExport(folder: AgentFolder, number: number): Promise<{ summary: string; warnings: string[] }> {
+  const project = projectFor(folder)
+  const part = project.parts.find(item => item.number === number && item.stage === 'done')
+  const file = part && video(part, folder)
+  if (!file || !part) throw new Error('Das fertige Video fehlt.')
+  const info = await probe(file)
+  if (!info?.hasVideo) throw new Error('Keine lesbare Videospur gefunden.')
+  const warnings: string[] = []
+  const vertical = project.format === '9:16'
+  if (info.width !== (vertical ? 1080 : 1920) || info.height !== (vertical ? 1920 : 1080)) warnings.push('Auflösung weicht vom aktuellen Projektformat ab.')
+  const spoken = await recordedSeconds(part, folder)
+  if (spoken > info.duration + 0.1) warnings.push('Das Bild endet vor den Aufnahmen.')
+  if (spoken && info.duration - spoken > 2) warnings.push('Mehr als zwei Sekunden Nachlauf. Prüfe das Schlussbild.')
+  if (!info.hasAudio) warnings.push('Tonspur fehlt.')
+  if (info.duration <= 90) {
+    try { warnings.push(...await detectExportIssues(file, info.hasAudio)) }
+    catch { warnings.push('Bild- und Pegelprüfung nicht verfügbar.') }
+  }
+  return { summary: `${info.width} × ${info.height} · ${info.duration.toFixed(1).replace('.', ',')} s · ${info.hasAudio ? 'mit Tonspur' : 'ohne Tonspur'}`, warnings }
+}
+
 export async function partFiles(folder: AgentFolder, number: number): Promise<PartFiles> {
   const part: TikTokPart = { number, idea: '', stage: 'done' }
   const recs = recordings(part, folder)
@@ -259,15 +291,15 @@ function wordsPerSecond(code: string): number {
   if (['es', 'it', 'pt', 'fr'].includes(code)) return 2.6
   return 2.2
 }
-const targetSeconds = (p: TikTokProject): number => maxSeconds(p)
-const ceilingSeconds = (p: TikTokProject): number => Math.round(targetSeconds(p) * 1.3)
+const targetSeconds = (p: TikTokProject): number => minSeconds(p)
+const ceilingSeconds = (p: TikTokProject): number => maxSeconds(p)
 const characterLimit = (p: TikTokProject): number => Math.floor(ceilingSeconds(p) * CHARS_PER_SECOND)
 const characterFloor = (p: TikTokProject): number => Math.floor(targetSeconds(p) * CHARS_PER_SECOND * 0.95)
 
 function wordBudget(p: TikTokProject): string {
   const wps = wordsPerSecond(languageOf(p).code)
-  const low = Math.round(targetSeconds(p) * wps), high = Math.round(ceilingSeconds(p) * wps)
-  return `Ziel: ${low} bis ${high} gesprochene Wörter insgesamt (ohne Klammern) – weniger ist zu kurz, dann bleibt das Video stumm. Höchstens zwei Pausen-Anweisungen pro 30 Sekunden; füll die Zeit mit Inhalt, nicht mit Pausen.`
+  const low = Math.floor(targetSeconds(p) * wps * 0.9), high = Math.round(ceilingSeconds(p) * wps)
+  return `Ziel: ${low} bis ${high} gesprochene Wörter insgesamt (ohne Klammern). Plane Reaktionszeit und Pausen in die Gesamtlänge ein.`
 }
 
 const KNOWLEDGE_RULES = '- Wissen zuerst: Der Sprechtext ist das Rückgrat. Hook mit einer konkreten, überraschenden Behauptung, dann zwei bis drei ' +
@@ -294,7 +326,7 @@ function beginningsTask(p: TikTokProject, covered: string[]): string {
 - Thema des Accounts: ${p.topic}
 - Sprache der Videos: ${languageOf(p).language}; deine Vorschläge schreibst du auf Deutsch.
 - Stil: ${styleText(p)}; Länge ${lengthTextOf(p)}.
-- Jede Idee ist ein eigenes Videothema mit einem starken Hook. Wähle drei deutlich verschiedene Themen.
+${characterRules(p, false) ? characterRules(p, false) + '\n' : ''}- Jede Idee ist ein eigenes Videothema mit einem starken Hook. Wähle drei deutlich verschiedene Themen.
 - Jede Idee hat einen Kern aus zwei bis drei konkreten Fakten oder Handlungsschritten (eine Zahl, eine Ursache, ein Beispiel), die zusammen ${formatSeconds(targetSeconds(p))} Sprechtext füllen – nicht bloß einen Bildgag oder einen Mitmach-Trick. Nenn die Fakten in der Beschreibung.
 - Jede Idee hat schon ihren ersten Satz (den Hook, ohne Begrüßung) und ihren Schluss (Pointe, Twist oder Rückbezug zum Hook).
 - Nenne eine kurze Bildidee für den Hook. Sag konkret, welches Motiv zu Beginn zu sehen ist und was sich im Bild verändert.
@@ -311,9 +343,23 @@ const SCENE_PLAN = 'Jede Szene enthält Bild, Bewegung, Einblendung und Sprecher
   'Bewegung: was beim Einstieg, am entscheidenden Sprecherwort und am Ende sichtbar passiert, inklusive Kamerabewegung oder Schnitt. ' +
   'Einblendung: genaue Texte, Zahlen, Pfeile oder Markierungen mit Position und Zeitpunkt. Wenn nichts eingeblendet wird, schreibe „Keine“.'
 
+function hasManuscript(part: TikTokPart): boolean {
+  return (!part.kind || part.kind === 'own') && /Sprechfassung|Sprecher(?:text)?:|Drehbuch unverändert|^## Szene /im.test(part.idea ?? '')
+}
+
+const directing = `Regie für Figuren und Kurzgeschichten, soweit mit der Vorlage vereinbar:
+- Entwirf intern drei Einstiege. Wähle den klarsten Konflikt in den ersten zwei Sekunden. Streich Erklärungen, die nur den Witz wiederholen.
+- Gib jeder Szene eine sichtbare Reaktion mit Auslöser, Blick, Haltung und Handbewegung. Wechsle zwischen Raum, Detail und Gesicht. Veranschauliche einen Gedanken bei Bedarf in einer kurzen Rückblende.
+- Plane einen hörbaren Wechsel vor der Pointe. Nutze vor dem jeweiligen Satz [leise], [verunsichert], [nervös], [schnell] oder [langsam]. Für Stille [Pause 0,5 s]. Atem und echtes Lachen als optionale Tonhinweise in Bewegung. Reine Reaktionsszene mit expliziter Pause statt gesprochenem Geräusch.
+- Auflösung zuerst zeigen, dann kommentieren. Prüfe Zahlen, Requisiten und wiederholte Symbole gegen den Text. Zeitpunkte relativ zur jeweiligen Szene. Keine Untertitellisten im Bildplan.`
+
 function storyTask(part: TikTokPart, p: TikTokProject, brief: string): string {
   const lang = languageOf(p)
-  const length = `mindestens ${formatSeconds(targetSeconds(p))} gesprochen, höchstens etwa ${formatSeconds(ceilingSeconds(p))} (lieber etwas länger als zu kurz, aber höchstens ca. 30 % über der Zielzeit)`
+  const length = lengthTextOf(p)
+  const supplied = hasManuscript(part)
+  const budget = supplied
+    ? 'Die mitgelieferte Sprechfassung und ihre Zeitvorgaben haben Vorrang. Übernimm den Wortlaut samt Pausen exakt einmal. Ergänze nur fehlende Regie. Keine SRT-Dopplungen.'
+    : `Gesamtdauer ${length} inklusive Pausen. ${wordBudget(p)} Bei einer Spanne genügt eine runde Geschichte innerhalb der Grenzen.`
   return `Schreib das komplette Skript für Part ${part.number} der Serie „${p.name}“.
 
 ${brief}
@@ -321,10 +367,10 @@ ${brief}
 Rahmen:
 - Thema des Accounts: ${p.topic}
 - Sprache: ${lang.language} (${lang.country}) – Sprechertext komplett in dieser Sprache.
-- Länge: ${length}. Pikos Stimme spricht etwa ${CHARS_PER_SECOND} Zeichen pro Sekunde, Pausen kommen dazu. Der Sprechtext aller Szenen zusammen (ohne die eckigen Klammern) hat deshalb mindestens ${characterFloor(p)} und höchstens ${characterLimit(p)} Zeichen. ${wordBudget(p)} Teil das in etwa eine Szene pro fünf bis sieben Sekunden.
-${KNOWLEDGE_RULES}
+- ${budget}
+${p.characters.length || supplied ? directing : KNOWLEDGE_RULES}
 - Stil: ${styleText(p)}; Format ${formatLabel(p.format)}.
-
+${characterRules(p, false) ? characterRules(p, false) + '\n' : ''}
 ${ARC_RULES}
 
 Sprechertext für Pikos KI-Stimme:
@@ -459,6 +505,8 @@ function captionRule(p: TikTokProject, dir: string, extras: Extras): string {
 /** How the animator runs HyperFrames: the free parts only, nothing sent to HeyGen. */
 function hyperframesRules(skills: string, p: TikTokProject): string {
   return `HyperFrames (kostenlos, Apache-2.0): Die Skills liegen in ${skills}/ (hyperframes, hyperframes-registry, hyperframes-cli). Wenn du HyperFrames nutzt:
+- Verwende den bereits installierten Browser. Wenn HyperFrames seinen Cache nicht beschreiben kann, nutze für HYPERFRAMES_CACHE_DIR einen eigenen Unterordner in den Arbeitsdateien und für HYPERFRAMES_BROWSER_PATH den bereits installierten vertrauenswürdigen Chrome-Browser. Keine Zugriffsrechte ändern.
+- Schreibe die Prüf- und Renderprotokolle direkt in die Arbeitsdateien: Bild-Check.log, Bild-Render.log, Untertitel-Check.log, Untertitel-Render.log. So erkennt Piko den aktuellen Schritt.
 - Jeder Befehl \`npx hyperframes <befehl>\` aus den Skills heißt bei dir: \`node "<Projektordner>/${skills}/hyperframes/scripts/plugin-cli.mjs" <befehl>\`, ausgeführt im Ordner des HyperFrames-Projekts (braucht Node.js 22.19 oder neuer).
 - Nur die kostenlosen, lokalen Befehle: init, add, catalog, check, snapshot, render, doctor, timeline. Nicht: events (Nutzungsmeldungen – die Frage danach beantwortest du still mit Nein), usage, auth, billing, cloud, templates, reverse, share, preview, feedback, memory. Kein HeyGen-Konto, keine Credits.
 - Vor dem Rendern immer \`check --json\`${p.format === '9:16' ? ' --safe-zone tiktok' : ''} und jeden Fehler beheben; Warnungen abwägen.
@@ -515,11 +563,15 @@ Freigegebener Bildplan:`
     p.captionStyle ? '- ' + captionRule(p, dir, extras) : '- ' + styleCaptions,
     p.format === '9:16' ? SAFE_ZONE_RULE : ''
   ].filter(Boolean).join('\n')
+  const cast = characterRules(p, true)
+  if (cast) text += 'Figuren:\n' + cast + '\n\n'
   text += `Regeln:
 - Jede Szene dauert genau so lange wie ihre Aufnahme. Piko setzt beim Export diese Aufnahmen in Reihenfolge unter das gerenderte Bild.
 - Anfang: Schon das allererste Bild zeigt Inhalt und Bewegung – kein Logo, kein Titelbild, kein Schwarzbild, kein langsames Einblenden. Die erste Szene ist der Hook und muss sofort packen.
 - Schluss: Nach dem letzten Wort bleibt das Schlussbild noch etwa eine Sekunde stehen (leise ausklingen, kein harter Schnitt mitten in einer Bewegung). Wenn es zum Skript passt, ähnelt das letzte Bild dem ersten, damit das Video beim Neustart nahtlos loopt.
 ${textRules}
+- Vor Abgabe pro Szene Anfang und Reaktion als Standbilder prüfen. Stimmen Zahl und Reihenfolge der Symbole mit dem Skript überein? Bleiben Gesicht, Hände und wichtige Details frei? Untertitel einheitlich groß, höchstens zwei Zeilen. Korrigiere Überschneidungen.
+- Bei Figuren verschiedene Posen und Blickrichtungen sichtbar ausspielen. Ein Zoom allein ersetzt keine Handlung. Zeige die Pointe vor ihrem Kommentar. Keine Rauschimpulse als künstliches Lachen oder Atmen. Im Zweifel die Pause stehen lassen.
 - Format ${formatLabel(p.format)}, ${size}, 30 fps, H.264. Rendere das Bild ohne Ton. Geräusche exportierst du separat als ${dir}/${WORK_FOLDER}/Geräusche.wav (ab Videostart, ohne Stimme und Musik).
 - Fertige Datei: ${dir}/Video/${partFolderName(part)}.mp4. In Video/ liegt nur dieses MP4; alle Arbeitsdateien (Code, Zwischenbilder, Ton-Spuren, Python- oder Node-Umgebungen) gehören nach ${dir}/${WORK_FOLDER}/.
 - Arbeite selbstständig, bis das MP4 fertig ist. Fehlt ein Werkzeug (z. B. Node oder ffmpeg), sag kurz, was du installierst.
@@ -753,6 +805,24 @@ export async function deletePart(folder: AgentFolder, number: number): Promise<v
   updateProject(folder, (p) => { p.parts = p.parts.filter((x) => x.number !== number) })
 }
 
+/** Read only the tail of a local render log. Omit untrusted free-form text from the UI. */
+function frameProgress(path: string): string {
+  let fd: number | undefined
+  try {
+    if (!lstatSync(path).isFile()) return ''
+    fd = openSync(path, 'r')
+    const length = fstatSync(fd).size
+    const tail = Buffer.alloc(Math.min(length, 4096))
+    readSync(fd, tail, 0, tail.length, length - tail.length)
+    const line = tail.toString().split(/\r?\n/).reverse().find(s => s.startsWith('@hf-progress ') && s.endsWith('}'))
+    if (!line) return ''
+    const { code, done, total } = JSON.parse(line.slice('@hf-progress '.length))
+    if (code !== 'capture' || !Number.isSafeInteger(done) || !Number.isSafeInteger(total) || total < 1 || done < 0 || done > total) return ''
+    return ` · Bild ${done} von ${total}`
+  } catch { return '' }
+  finally { if (fd !== undefined) closeSync(fd) }
+}
+
 function runStep(leadId: string, resume = false): void {
   const { lead, folder } = leadFolder(leadId)
   if (runs.has(folder.id)) return
@@ -776,6 +846,12 @@ async function step(lead: Agent, folder: AgentFolder, signal: AbortSignal, resum
   mkdirSync(partDir(part, folder), { recursive: true })
 
   if (part.stage === 'writing') {
+    // A complete, native script needs no model round trip or rewriting.
+    if (!resume && !part.feedback && hasManuscript(part) && hasScenePlan(parseScript(part.idea))) {
+      writeFileSync(scriptPath(part, folder), part.idea.trim())
+      updateLast(folder, (x) => { x.stage = 'script'; x.feedback = null })
+      return
+    }
     const author = helper('story', project, folder)
     const anti = await withAntialgorithm(author, project.antialgorithm, folder.id, signal)
     const previous = readScript(part, folder)
@@ -784,11 +860,11 @@ async function step(lead: Agent, folder: AgentFolder, signal: AbortSignal, resum
     if (!parseScript(script).scenes.length) throw new Error('Der Autor hat kein Skript mit Szenen geliefert. Versuch es noch einmal.')
     // Too long for the chosen length: one round of shortening before the user sees it; too short: one round of adding.
     const limit = characterLimit(project), chars = spokenCharacters(parseScript(script))
-    if (chars > limit) {
+    if (!hasManuscript(part) && !part.feedback && chars > limit) {
       setStep(folder.id, 'Kürzt das Skript auf die gewählte Länge')
       const shorter = cleaned(await assign(shortenTask(script, chars, limit, project), author, lead, signal, true))
       if (parseScript(shorter).scenes.length) script = shorter
-    } else if (chars < characterFloor(project)) {
+    } else if (!hasManuscript(part) && !part.feedback && chars < characterFloor(project)) {
       setStep(folder.id, 'Verlängert das Skript auf die gewählte Länge')
       const longer = cleaned(await assign(lengthenTask(script, `${chars} Zeichen Sprechtext, nötig sind mindestens ${characterFloor(project)}`, project), author, lead, signal, true))
       if (parseScript(longer).scenes.length) script = longer
@@ -818,10 +894,10 @@ Behalte alle Szenenüberschriften, Bilder, Bewegungen und Einblendungen wortgetr
     }
     await recordScenes(part, project, parseScript(takeScript), folder, signal)
     if (takeScript !== currentScript) writeFileSync(scriptPath(part, folder), takeScript)
-    // The voice must fill the chosen length; clearly short → more content and one new take.
+    // Only expand generated drafts below the lower bound.
     const target = targetSeconds(project)
     const recorded = await recordedSeconds(part, folder)
-    if (!part.feedback && recorded > 0 && recorded < target * 0.9) {
+    if (!hasManuscript(part) && !part.feedback && recorded > 0 && recorded < target * 0.9) {
       const author = helper('story', projectFor(folder), folder)
       setStep(folder.id, 'Verlängert das Skript, die Stimme ist zu kurz')
       const current = readScript(part, folder)
@@ -842,7 +918,13 @@ Behalte alle Szenenüberschriften, Bilder, Bewegungen und Einblendungen wortgetr
         }
       }
     }
-    updateLast(folder, (x) => { x.stage = 'voice'; x.feedback = null })
+    const actual = recorded < target * 0.9 ? await recordedSeconds(part, folder) : recorded
+    updateLast(folder, (x) => {
+      x.stage = 'voice'
+      x.feedback = null
+      x.problem = actual > 0 && (actual > maxSeconds(project) + 0.5 || actual < minSeconds(project) - 0.5)
+        ? `Aufnahme ${actual.toFixed(1)} s · Ziel ${lengthTextOf(project)}. Du kannst den Text vor dem Rendern über Feedback anpassen.` : null
+    })
     return
   }
 
@@ -889,7 +971,34 @@ Behalte alle Szenenüberschriften, Bilder, Bewegungen und Einblendungen wortgetr
       setStep(folder.id, null)
     }
     // Commands of the coding agent are asked in its chat (not unattended), like on the Mac.
-    const answer = await assign(resume ? 'weiter' : (part.feedback ? improveTask(part, project, extras) : videoTask(part, project, script, recs, skillFolder, extras) + lessons(folder)), animator, lead, signal, false)
+    const workDir = join(partDir(part, folder), WORK_FOLDER)
+    const since = Date.now()
+    const milestones = [
+      ['Bild-Projekt', 'Zeichnet die Szenen'],
+      ['Bild-Check.log', 'Prüft die Bildkomposition'],
+      ['Bild-Render.log', 'Rendert die Animation'],
+      ['Ohne Untertitel.mp4', 'Erstellt die Bildspur'],
+      ['Untertitel-Projekt', 'Gestaltet die Untertitel'],
+      ['Untertitel-Check.log', 'Prüft die Untertitel'],
+      ['Untertitel-Render.log', 'Rendert Bild und Untertitel']
+    ]
+    setStep(folder.id, 'Animator verarbeitet Bildplan und Aufnahmen')
+    const timer = setInterval(() => {
+      let newest = since
+      let label = ''
+      for (const [file, description] of milestones) {
+        const timestamp = mtime(join(workDir, file))
+        if (timestamp > newest) {
+          newest = timestamp
+          label = description + (file.endsWith('-Render.log') ? frameProgress(join(workDir, file)) : '')
+        }
+      }
+      if (label && steps.get(folder.id) !== label) setStep(folder.id, label)
+    }, 3000)
+    let answer: string
+    try {
+      answer = await assign(resume ? 'weiter' : (part.feedback ? improveTask(part, project, extras) : videoTask(part, project, script, recs, skillFolder, extras) + lessons(folder)), animator, lead, signal, false)
+    } finally { clearInterval(timer) }
     tidyVideoFolder(part, folder)
     const made = video(part, folder)
     if (!made || mtime(made) <= beforeDate) throw new Error(`Es liegt noch kein fertiges Video im Ordner. Antwort des Animators: ${answer.slice(0, 300)}`)

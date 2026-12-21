@@ -31,6 +31,7 @@ export function startVideo(): void {
   handle('video.tiktok.complete', (leadId, project, removed) => tiktok.completeSetup(leadId, project, removed))
   handle('video.tiktok.saveFirstPart', (leadId, first) => pipeline.saveFirstPart(leadId, first))
   handle('video.tiktok.addReference', (folderId, source) => tiktok.addReference(folderOf(folderId), source))
+  handle('video.tiktok.addCharacterImage', (folderId, source) => tiktok.addCharacterImage(folderOf(folderId), source))
   handle('video.tiktok.addMusic', (folderId, source) => tiktok.addMusic(folderOf(folderId), source))
   handle('video.tiktok.root', (folderId) => folderRoot(folderOf(folderId)))
   handle('video.tiktok.access', () => tiktok.access())
@@ -39,15 +40,21 @@ export function startVideo(): void {
   handle('video.tiktok.installedVoices', () => tiktok.installedVoiceModels())
   handle('video.tiktok.voiceReference', (folderId, selection) =>
     !!projectVoiceReference(folderRoot(folderOf(folderId)), selection.voice, tiktok.languageOf(selection).code, selection.voiceDescription))
-  handle('video.tiktok.previewVoiceReference', (folderId, selection) => {
+  handle('video.tiktok.previewVoiceReference', (folderId, selection, excerpt) => {
     const { voice, voiceDescription } = selection
     const code = tiktok.languageOf(selection).code
     const approved = projectVoiceReference(folderRoot(folderOf(folderId)), voice, code, voiceDescription)
+    if (excerpt?.trim()) {
+      if (!approved) throw new Error('Bestätige zuerst die Hörprobe.')
+      return previewVoice(voice, code, excerpt.trim().slice(0, 140), '', false, approved)
+    }
     return previewVoice(voice, code, '', voiceDescription, true, approved)
   })
   handle('video.tiktok.confirmVoiceReference', (folderId, selection) =>
     confirmVoiceReference(folderRoot(folderOf(folderId)), selection.voice, tiktok.languageOf(selection).code, selection.voiceDescription))
   handle('video.tiktok.state', (folderId) => pipeline.pipelineState(folderId))
+  handle('video.tiktok.readableCopy', (folderId, number) => pipeline.exportCopy(folderOf(folderId), number))
+  handle('video.tiktok.checkExport', (folderId, number) => pipeline.checkExport(folderOf(folderId), number))
   handle('video.tiktok.partFiles', (folderId, number) => pipeline.partFiles(folderOf(folderId), number))
   handle('video.tiktok.suggestBeginnings', (leadId) => pipeline.suggestBeginnings(leadId))
   handle('video.tiktok.startFirstPart', (leadId, idea) => pipeline.startFirstPart(leadId, idea))

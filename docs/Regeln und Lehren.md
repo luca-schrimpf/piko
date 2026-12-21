@@ -25,3 +25,4 @@ Zurück: [[Piko]]
 - Die Bildschirmsteuerung kennt die Dev-App nicht: Test per DevTools-Protokoll (siehe [[Entwicklung]]).
 - `scripts/cdp.mjs eval` führt den Ausdruck ein zweites Mal aus, wenn das Ergebnis `null` ist. Aktionen mit Wirkung (z. B. Modell hinzufügen) also mit `.then(() => 'ok')` abschließen.
 - Qwen3-TTS in Electron braucht das Hilfsprogramm in `resources/bin/darwin-arm64` (nicht im Git). Fehlt es, zeigen die Einstellungen einen Hinweis, Qwen-Proben schlagen fehl.
+- Eine Sprecherzeile nur aus Regieanweisungen (`[atmet aus] [leises Lachen]`) hat keinen Text. Früher brach die Stimme dort mit „keinen Ton erzeugt“ ab; jetzt gibt es eine stille Aufnahme. Geräusche wie Atmen oder Lachen kann keine der Stimmen wirklich sprechen.

@@ -5,9 +5,9 @@ import { invoke } from '@/lib/api'
 import { formatBytes, useCatalog, useLibrary } from '../voice/hooks'
 import {
   BLENDER_URL, CLAUDE_API_MODELS, CLAUDE_SUBSCRIPTION_MODELS, CODEX_MODELS, companyOf, newestOnly, LENGTH_CUSTOM, MUSIC_VOLUMES, STOCK_KEYS, OPENAI_MODELS, STYLE_SOURCES, TIKTOK_FIRST_REFERENCE_LIMIT,
-  CAPTION_STYLES, captionText, TIKTOK_LANGUAGES, VIDEO_LENGTHS, VIDEO_STYLES, findLanguage, findStyle, flag, formatSeconds, languageCode, lengthText,
+  CAPTION_STYLES, captionText, characterImages, TIKTOK_LANGUAGES, VIDEO_LENGTHS, VIDEO_STYLES, findLanguage, findStyle, flag, formatSeconds, languageCode, lengthText,
   modelDisplayName, providerOf, readiness, recommendedStory, recommendedVideo, styleAspect, tiktokModel, usageLevel, usageText,
-  videoReadiness, type AIAccess, type CaptionStyle, type Recommendation, type StyleSource, type TikTokModel, type TikTokProject, type TikTokVoiceSelection, type VideoStyle
+  videoReadiness, type AIAccess, type CaptionStyle, type Recommendation, type StyleSource, type TikTokModel, type TikTokCharacter, type TikTokProject, type TikTokVoiceSelection, type VideoStyle
 } from '@shared/api/video'
 import { QWEN_REFERENCE_MODEL, type LocalModelInfo } from '@shared/api/voice'
 import { ChoiceCard, Hint, Segmented, SelectionDot, useFileURL } from './bits'
@@ -29,7 +29,7 @@ export function TikTokSetup({ initial, leadId, folderId, onClose, run, busy }: {
 }): React.JSX.Element {
   const editing = initial.setupComplete
   const [draft, setDraft] = useState(initial)
-  const [originalFiles] = useState([...initial.referenceImages, ...initial.musicTracks])
+  const [originalFiles] = useState([...initial.referenceImages, ...characterImages(initial), ...initial.musicTracks])
   const [step, setStep] = useState(editing ? 0 : Math.max(0, Math.min(STEPS.length - 1, initial.setupStep)))
   const [access, setAccess] = useState(noAccess)
   const catalog = useCatalog()
@@ -70,7 +70,7 @@ export function TikTokSetup({ initial, leadId, folderId, onClose, run, busy }: {
   async function finish(): Promise<void> {
     if (firstBlocked !== -1) { setStep(firstBlocked); return }
     await run(async () => {
-      const removed = originalFiles.filter((path) => !draft.referenceImages.includes(path) && !draft.musicTracks.includes(path))
+      const removed = originalFiles.filter((path) => !draft.referenceImages.includes(path) && !characterImages(draft).includes(path) && !draft.musicTracks.includes(path))
       await invoke('video.tiktok.complete', leadId, { ...draft, topic: draft.topic.trim() }, removed)
       onClose()
     })
@@ -246,6 +246,7 @@ function VoiceStep({ draft, patch, catalog, folderId }: { draft: TikTokProject; 
     subtitle="Piko spricht die Videos mit eigenen Stimmen ein. Ein Modell wird einmal geladen und läuft danach offline und gratis auf deinem Computer."
     hint="Das Modell und die Stimme kannst du später jederzeit ändern.">
     <div className="col" style={{ gap: 10 }}>
+      {code === 'de' && <p className="muted">Für Hochdeutsch kannst du im Qwen-Stimmdesign Jonas, Lena oder eine eigene Stimme testen. Vergleiche die bestätigten Stimmen mit demselben Satz.</p>}
       {!catalog && <span className="muted">Stimmen laden …</span>}
       {models.map((model) => {
         const selected = selectedModel === model.id
@@ -306,6 +307,7 @@ function VoiceStep({ draft, patch, catalog, folderId }: { draft: TikTokProject; 
 function QwenReference({ folderId, voice, language, voiceDescription, library }: TikTokVoiceSelection & {
   folderId: string; library: ReturnType<typeof useLibrary>
 }): React.JSX.Element {
+  const [line, setLine] = useState(language.startsWith('de') ? '[verunsichert] Mama hat Okay geschrieben. [Pause 0,3 s] [leise] Mit Punkt.' : '')
   const [heard, setHeard] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -342,6 +344,21 @@ function QwenReference({ folderId, voice, language, voiceDescription, library }:
       {confirmed ? <span className="muted">Hörprobe als Vorlage gespeichert</span>
         : <Button small disabled={!heard || saving} onClick={() => void confirm()}>Diese Stimme verwenden</Button>}
     </div>
+    {confirmed && installed && <>
+      <label className="col" style={{ gap: 5 }}>Szenenprobe mit deiner gespeicherten Stimme
+        <textarea className="field" rows={2} maxLength={140} value={line} onChange={(e) => setLine(e.target.value)} />
+      </label>
+      <div className="row tiktok-wrap" style={{ gap: 6 }}>
+        {['leise', 'nervös', 'schnell', 'langsam', 'Pause 0,3 s'].map(tag =>
+          <Button small key={tag} disabled={line.length + tag.length + 3 > 140} onClick={() => setLine(line + ' [' + tag + ']')}>[{tag}]</Button>)}
+        <Button small disabled={!playing && !line.trim()} onClick={() => {
+          setProblem('')
+          void invoke('video.tiktok.previewVoiceReference', folderId, { voice, language, voiceDescription }, line)
+            .catch((e: Error) => setProblem(e.message))
+        }}>{playing ? 'Stoppen' : 'Szene hören'}</Button>
+      </div>
+      <span className="muted" style={{ fontSize: 12 }}>Setze Tags vor den Satz. Piko ändert Tempo, Lautstärke und Pausen. Lachen und Atemgeräusche gehören in den Bild- und Tonplan.</span>
+    </>}
     {!installed && <div className="row tiktok-wrap" style={{ gap: 8 }}>
       <span className="muted">Für die Aufnahme mit dieser Vorlage braucht Piko das Qwen-Referenzmodell (ca. 2 GB).</span>
       <Button small onClick={() => void invoke(downloading ? 'voice.library.cancel' : 'voice.library.download', QWEN_REFERENCE_MODEL)}>
@@ -376,8 +393,9 @@ function StyleStep({ draft, patch, folderId, editing, run }: {
   const [source, setSource] = useState<StyleSource>(chosen?.source ?? order[0])
   const look = useRef<HTMLElement>(null)
   const captions = useRef<HTMLElement>(null)
+  const cast = useRef<HTMLElement>(null)
   const extras = useRef<HTMLElement>(null)
-  const sections = [look, captions, extras]
+  const sections = [look, captions, cast, extras]
   const [active, setActive] = useState(0)
 
   // The part in view lights up in the bar above, so it's clear there is more below the styles.
@@ -405,12 +423,13 @@ function StyleStep({ draft, patch, folderId, editing, run }: {
   const parts: { title: string; value: string; done: boolean }[] = [
     { title: 'Look', value: lookValue, done: lookValue !== 'Noch offen' },
     { title: 'Untertitel', value: captionText(draft).replace(/^./, (c) => c.toUpperCase()), done: true },
+    { title: 'Figuren', value: draft.characters.length ? `${draft.characters.length} ${draft.characters.length === 1 ? 'Figur' : 'Figuren'}` : 'Optional', done: draft.characters.length > 0 },
     { title: 'Extras', value: extrasCount ? `${extrasCount} gewählt` : 'Optional', done: extrasCount > 0 }
   ]
 
   return <>
     <StepFrame title="Welcher Stil passt zu deinen Videos?"
-      subtitle="Drei Teile: der Look des Videos, die Untertitel und – wenn du willst – Musik und Stock-Material." />
+      subtitle="Vier Teile: der Look des Videos, die Untertitel, Figuren und – wenn du willst – Musik und Stock-Material." />
     <nav className="tiktok-sections" aria-label="Teile dieses Schritts">
         {parts.map((part, index) => <button key={part.title} className={index === active ? 'on' : ''} aria-current={index === active ? 'true' : undefined} onClick={() => jump(index)}>
           <span className={`tiktok-sections-num ${part.done ? 'done' : ''}`}>{part.done ? <Icon name="check" size={11} strokeWidth={3} /> : index + 1}</span>
@@ -456,12 +475,20 @@ function StyleStep({ draft, patch, folderId, editing, run }: {
       <PartHead number={2} title="Untertitel" detail="Passt zu jedem Stil. Piko legt sie nach dem Bau genau im Takt der Stimme über das Video und hält sie aus dem Bereich heraus, den TikToks Knöpfe verdecken. Fahr mit der Maus über einen Look für die Vorschau." />
       <CaptionPicker draft={draft} patch={patch} />
       <button className="tiktok-nextpart" onClick={() => jump(2)}>
+        <span>Weiter zu den Figuren</span><Icon name="arrow-down" size={14} />
+      </button>
+    </section>
+
+    <section ref={cast} className="col tiktok-part" style={{ gap: 16 }}>
+      <PartHead number={3} title="Figuren" detail="Optional, für jeden Stil: Referenz-Characters, die in deinen Videos auftreten. Der Hauptcharakter ist in jedem Video dabei und sieht immer gleich aus." />
+      <Characters draft={draft} patch={patch} folderId={folderId} run={run} />
+      <button className="tiktok-nextpart" onClick={() => jump(3)}>
         <span>Weiter zu den Extras</span><Icon name="arrow-down" size={14} />
       </button>
     </section>
 
     <section ref={extras} className="col tiktok-part" style={{ gap: 16 }}>
-      <PartHead number={3} title="Extras" detail="Optional: Hintergrundmusik und kostenlose Stock-Clips." />
+      <PartHead number={4} title="Extras" detail="Optional: Hintergrundmusik und kostenlose Stock-Clips." />
       <Extras draft={draft} patch={patch} folderId={folderId} run={run} />
     </section>
   </>
@@ -650,6 +677,65 @@ function CustomStyle({ draft, patch, folderId, editing, run }: {
       <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>Was macht den Stil aus? (optional)</span>
       <textarea className="field" rows={3} placeholder="Farben, Figuren, Schrift, Tempo …" value={draft.customStyleNotes} onChange={(e) => patch({ customStyleNotes: e.target.value })} />
     </label>
+  </div>
+}
+
+// MARK: Characters (reference figures)
+
+const IMAGE_RE = /\.(png|jpe?g|webp|gif|heic|tiff?|bmp)$/i
+
+function Characters({ draft, patch, folderId, run }: { draft: TikTokProject; patch: Patch; folderId: string; run: (work: () => Promise<void>) => Promise<void> }): React.JSX.Element {
+  const [root, setRoot] = useState('')
+  const [problem, setProblem] = useState('')
+  const [dropping, setDropping] = useState('')
+  useEffect(() => { void invoke('video.tiktok.root', folderId).then(setRoot).catch(() => undefined) }, [folderId])
+  const update = (id: string, change: Partial<TikTokCharacter>): void =>
+    patch({ characters: draft.characters.map((c) => c.id === id ? { ...c, ...change } : c) })
+  const add = (): void => patch({ characters: [...draft.characters, {
+    id: `figur-${Date.now().toString(36)}`, name: '', notes: '', main: !draft.characters.some((c) => c.main), images: []
+  }] })
+  // One main character at a time: choosing another takes the mark from the first.
+  const setMain = (id: string, main: boolean): void => patch({ characters: draft.characters.map((c) => c.id === id ? { ...c, main } : main ? { ...c, main: false } : c) })
+
+  async function addImages(character: TikTokCharacter, paths: string[]): Promise<void> {
+    setProblem('')
+    const images = [...character.images]
+    for (const path of paths) {
+      const name = path.split(/[/\\]/).pop() ?? path
+      if (!IMAGE_RE.test(name)) { setProblem(`${name} ist kein Bild.`); continue }
+      try { images.push(await invoke('video.tiktok.addCharacterImage', folderId, path)) }
+      catch (e) { setProblem(`${name} ließ sich nicht kopieren: ${e instanceof Error ? e.message : String(e)}`) }
+    }
+    update(character.id, { images })
+  }
+
+  return <div className="col" style={{ gap: 14, maxWidth: 680 }}>
+    {draft.characters.length === 0 && <Hint>Noch keine Figur. Füge eine hinzu, lade ein oder mehrere Bilder hoch und schreib dazu, wer sie ist. Der Hauptcharakter taucht dann in jedem Video auf.</Hint>}
+    {draft.characters.map((c) => <div key={c.id} className="card col" style={{ padding: 14, gap: 12 }}>
+      <div className="row" style={{ gap: 10 }}>
+        <input className="field grow" placeholder="Name, z. B. Piko der Fuchs" value={c.name} onChange={(e) => update(c.id, { name: e.target.value })} />
+        <button className="tiktok-link" aria-label="Figur entfernen" title="Figur entfernen" onClick={() => patch({ characters: draft.characters.filter((x) => x.id !== c.id) })}><Icon name="trash-2" size={14} /></button>
+      </div>
+      <label className="row" style={{ gap: 8, fontSize: 13, cursor: 'pointer' }}>
+        <input type="checkbox" checked={c.main} onChange={(e) => setMain(c.id, e.target.checked)} />
+        <span>Hauptcharakter – muss in jedem Video vorkommen</span>
+      </label>
+      <textarea className="field" rows={2} placeholder="Wer ist die Figur? Aussehen, Charakter, was sie im Video macht …" value={c.notes} onChange={(e) => update(c.id, { notes: e.target.value })} />
+      <div className="tiktok-references">
+        {c.images.map((relative) => <ReferenceTile key={relative} path={root && `${root}/${relative}`}
+          remove={() => update(c.id, { images: c.images.filter((item) => item !== relative) })} />)}
+        <button className={`tiktok-addtile ${dropping === c.id ? 'on' : ''}`}
+          onClick={() => void run(async () => addImages(c, await invoke('app.pickFiles', { title: 'Bilder der Figur wählen', multiple: true, extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'heic'] })))}
+          onDragOver={(e) => { e.preventDefault(); setDropping(c.id) }} onDragLeave={() => setDropping('')}
+          onDrop={(e) => { e.preventDefault(); setDropping(''); void addImages(c, [...e.dataTransfer.files].map((f) => window.piko.pathForFile(f)).filter(Boolean)) }}>
+          <Icon name="image-plus" size={20} />
+          <span style={{ fontSize: 12, fontWeight: 500 }}>Bild hinzufügen</span>
+          <span className="muted" style={{ fontSize: 11 }}>oder hierher ziehen</span>
+        </button>
+      </div>
+    </div>)}
+    {problem && <p className="tiktok-problem" role="alert">{problem}</p>}
+    <div><Button small icon="plus" onClick={add}>Figur hinzufügen</Button></div>
   </div>
 }
 

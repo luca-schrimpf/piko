@@ -225,16 +225,33 @@ function usePartFiles(folderId: string, part: TikTokPart): { files?: PartFiles; 
   return result
 }
 
+function ExportCheck({ folderId, number }: { folderId: string; number: number }): React.JSX.Element {
+  const [check, setCheck] = useState<{ summary: string; warnings: string[] }>()
+  useEffect(() => {
+    let current = true
+    void invoke('video.tiktok.checkExport', folderId, number)
+      .then(result => { if (current) setCheck(result) })
+      .catch(() => { if (current) setCheck({ summary: 'Exportprüfung nicht verfügbar', warnings: [] }) })
+    return () => { current = false }
+  }, [folderId, number])
+  return <div className="col" style={{ gap: 5 }} role="status">
+    <strong>Exportprüfung · {check?.summary ?? 'Prüfe Bild und Ton …'}</strong>
+    {check?.warnings.map(w => <span key={w} className="secondary">{w}</span>)}
+  </div>
+}
+
 function PartDetail({ part, current, ...props }: ProjectProps & { part: TikTokPart; current: boolean }): React.JSX.Element {
   const { agentId, folderId, pipeline, busy, run, project } = props
   const { files, problem } = usePartFiles(folderId, part)
   const [feedback, setFeedback] = useState<string | null>(null)
+  const [copy, setCopy] = useState('')
+  useEffect(() => { setCopy('') }, [part.number, part.stage])
   const videoUrl = useFileURL(part.stage === 'done' ? files?.video : null)
   useEffect(() => { setFeedback(null) }, [part.stage])
 
   if (isWork(part)) return <>
     <h2>Video {part.number}</h2>
-    {part.idea && <p className="secondary">{part.idea}</p>}
+    {part.idea && (part.idea.length > 300 ? <details><summary>Auftrag anzeigen</summary><p className="secondary">{part.idea}</p></details> : <p className="secondary">{part.idea}</p>)}
     {pipeline.running && current ? <Working state={pipeline} waiting={props.waiting} label={stageLabel[part.stage]}
       cancel={() => void run(() => invoke('video.tiktok.cancel', folderId))} /> : <div className="col card tiktok-card">
       <strong>{part.problem ? 'Das hat nicht geklappt' : 'Dieser Schritt wurde unterbrochen'}</strong>
@@ -253,8 +270,20 @@ function PartDetail({ part, current, ...props }: ProjectProps & { part: TikTokPa
   return <>
     <h2>{script.title || `Video ${part.number}`}</h2>
     <div className="row tiktok-wrap"><Chip>{formatLabel(project.format)}</Chip><Chip>{part.stage === 'done' && !part.finished ? 'Feedback offen' : stageLabel[part.stage]}</Chip></div>
+    {part.stage === 'voice' && part.problem && <p role="status">{part.problem}</p>}
     {part.stage === 'script' && <>
       {part.problem && <p role="status">{part.problem}</p>}
+      {script.scenes.length > 0 && <div className="card col tiktok-card">
+        <strong>Regiecheck · {script.scenes.length} Szenen · {script.scenes.reduce((n, s) => n + spoken(s.narration).split(/\s+/).filter(Boolean).length, 0)} Wörter</strong>
+        <span className="muted">Ziel {lengthText(project)} · Die tatsächliche Länge steht nach der Aufnahme fest.</span>
+        {spoken(script.scenes[0].narration).split(/[.!?]/)[0].split(/\s+/).length > 7 && <span>Der Einstieg ist lang. Lässt sich der Konflikt in einem kurzen Satz zeigen?</span>}
+        {script.scenes.map(s => !spoken(s.narration) && !/\[(?:[^\]]*pause|stille|\d+\s*s)/i.test(s.narration) ? <span key={s.number}>Szene {s.number} bleibt ohne Sprache. Plane die Reaktion und ihre Dauer mit einem Pausen-Tag.</span> : null)}
+        {!script.scenes.some(s => /\[(leise|flüster|nervös|schnell|langsam|panisch|verunsichert)/i.test(s.narration)) && <span>Gleichmäßiger Vortrag geplant. Über Feedback kannst du etwa [leise] vor der Pointe ergänzen lassen.</span>}
+        {review && <div className="row tiktok-wrap">
+          <Button small disabled={busy || feedback !== null} onClick={() => setFeedback('Überarbeite den Einstieg für die ersten zwei Sekunden. Streiche doppelte Erklärungen. Spiele die Reaktion mit Blick, Haltung und Perspektivwechsel aus. Setze passende Tempo- und Pausen-Tags vor einzelne Sätze. Prüfe Zahlen und Symbole, zeige die Auflösung vor dem letzten Satz. Behalte Figuren und Kernidee bei.')}>KI-Regie vorschlagen</Button>
+          <span className="muted">Du kannst den Auftrag vor dem Senden bearbeiten.</span>
+        </div>}
+      </div>}
       {script.scenes.length > 1 && <ArcCheck first={script.scenes[0].narration} last={script.scenes[script.scenes.length - 1].narration} />}
       {script.scenes.map((scene) => <article className="card col tiktok-card" key={scene.number}>
         <strong>{scene.number}. {scene.title}</strong>
@@ -269,8 +298,16 @@ function PartDetail({ part, current, ...props }: ProjectProps & { part: TikTokPa
       {script.sources && <p className="muted" style={{ fontSize: 12, userSelect: 'text' }}>Quellen (werden nicht vorgelesen): {script.sources}</p>}
       {!script.scenes.length && <p className="tiktok-script">{files.script || 'Die Skriptdatei fehlt.'}</p>}
     </>}
-    {part.stage === 'voice' && (files.recordings.length ? files.recordings.map(({ path }) => <VoiceNoteCard key={path} path={path} />)
+    {part.stage === 'voice' && (files.recordings.length ? <>
+      <strong>Aufnahme · {files.recordings.reduce((sum, item) => sum + item.seconds, 0).toFixed(1).replace('.', ',')} s</strong>
+      {files.recordings.map(({ path, seconds }, i) => <div key={path} className="col" style={{ gap: 5 }}>
+        <span className="muted">Szene {i + 1} · {seconds.toFixed(2).replace('.', ',')} s</span>
+        {script.scenes[i] && <NarrationText text={script.scenes[i].narration} />}
+        <VoiceNoteCard path={path} />
+      </div>)}
+    </>
       : <p role="status">Die Aufnahmedateien fehlen.</p>)}
+    {part.stage === 'done' && files.video && <ExportCheck key={part.number} folderId={folderId} number={part.number} />}
     {part.stage === 'done' && <div className="tiktok-review">
       {videoUrl ? <video key={videoUrl} className="tiktok-video" src={videoUrl} controls preload="metadata" />
         : <p role="status">Die Videodatei wurde nicht gefunden.</p>}
@@ -279,6 +316,13 @@ function PartDetail({ part, current, ...props }: ProjectProps & { part: TikTokPa
     <div className="row tiktok-wrap">
       <Button icon="folder-open" onClick={() => void run(() => invoke('app.revealPath',
         (part.stage === 'done' ? files.video : part.stage === 'script' && files.script ? files.scriptPath : null) ?? files.partDir))}>Im Finder zeigen</Button>
+      {part.stage === 'done' && project.format === '9:16' && files.video && <>
+        <Button disabled={busy || pipeline.running} onClick={() => void run(async () => {
+          const path = await invoke('video.tiktok.readableCopy', folderId, part.number)
+          setCopy(path)
+        })}>Kopie mit großen Untertiteln</Button>
+        {copy && <Button onClick={() => void invoke('app.revealPath', copy)}>Export anzeigen</Button>}
+      </>}
       {review && feedback === null && <>
         <Button disabled={busy} onClick={() => setFeedback('')}>Ändern …</Button>
         <Button disabled={busy || !canApprove} kind="primary" onClick={() => void run(() => invoke('video.tiktok.approve', agentId))}>
@@ -333,7 +377,7 @@ function Working({ state, label, cancel, waiting = false }: { state: PipelineSta
         {state.step && <span className="secondary" style={{ fontSize: 12 }}>{state.step}</span>}
       </div>
       <div className="col" style={{ gap: 2, alignItems: 'flex-end' }}>
-        <span className="tiktok-left">{left === null ? elapsed(state.startedAt) : left > 60 ? `noch ca. ${Math.round(left / 60)} Min.` : left > 0 ? 'noch ca. 1 Min.' : 'gleich fertig'}</span>
+        <span className="tiktok-left">{left === null ? elapsed(state.startedAt) : left > 60 ? `noch ca. ${Math.round(left / 60)} Min.` : left > 0 ? 'noch ca. 1 Min.' : 'In Arbeit'}</span>
         <span className="muted" style={{ fontSize: 11 }}>{total ? (left !== null && left > 0 ? `grob geschätzt · fertig gegen ${until}` : `dauert länger als sonst · läuft seit ${elapsed(state.startedAt)}`) : 'Laufzeit'}</span>
       </div>
     </div>
@@ -409,6 +453,7 @@ function FeedbackPanel({ part, latest, busy, agentId, folderId, run }: {
 }
 
 function Gallery({ project, folderId, agentId, pipeline, busy, run, waiting }: ProjectProps): React.JSX.Element {
+  const [sourceVideo, setSourceVideo] = useState<number | null>(null)
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<number | null>(null)
   const [kind, setKind] = useState<PartKind>('sequel')
@@ -431,8 +476,14 @@ function Gallery({ project, folderId, agentId, pipeline, busy, run, waiting }: P
     <h2>Alle Videos</h2>
     <div className="tiktok-grid">
       {project.parts.map((part) => <PartTile key={part.number} part={part} folderId={folderId} project={project} busy={busy || pipeline.running}
+        onVersion={canAdd ? (script) => {
+          setSourceVideo(part.number)
+          setKind('own')
+          setIdea(script.replace(/^# Part [0-9]+:/m, '# Part ' + number + ': Fassung von Video ' + part.number + ' ·'))
+          setAdding(true)
+        } : undefined}
         onOpen={() => openPart(agentId, part.number)} onDelete={() => setDeleting(part.number)} />)}
-      {canAdd && <button className="card tiktok-tile tiktok-next" disabled={busy} onClick={() => { setKind('sequel'); setIdea(''); setChosen(''); setAdding(true) }}>
+      {canAdd && <button className="card tiktok-tile tiktok-next" disabled={busy} onClick={() => { setSourceVideo(null); setKind('sequel'); setIdea(''); setChosen(''); setAdding(true) }}>
         <Icon name="plus" size={26} /> Neues Video erstellen
       </button>}
     </div>
@@ -442,12 +493,13 @@ function Gallery({ project, folderId, agentId, pipeline, busy, run, waiting }: P
       onConfirm={() => void run(() => invoke('video.tiktok.deletePart', folderId, deleting))} />}
     {adding && <Modal onClose={() => { if (!busy && !pipeline.running) setAdding(false) }}>
       <div className="col tiktok-content">
-        <h2>Neues Video erstellen</h2>
+        <h2>{sourceVideo ? 'Neue Fassung von Video ' + sourceVideo : 'Neues Video erstellen'}</h2>
+        {sourceVideo && <span className="muted">Das Original bleibt erhalten. Bearbeite die Kopie oder lass das Skript im nächsten Schritt von der KI überarbeiten. Stimme und Bild werden neu erstellt.</span>}
         {kind === 'fresh' && pipeline.running && <Working state={pipeline} waiting={waiting}
           label="Piko sammelt drei Video-Ideen" cancel={() => void run(() => invoke('video.tiktok.cancel', folderId))} />}
         <fieldset className="col tiktok-fields" disabled={busy || pipeline.running}>
-          <Segmented value={kind} options={ [['sequel', 'Fortsetzung'], ['fresh', 'Neue Video-Idee von Piko'], ['own', 'Eigene Idee']] } onChange={chooseKind} />
-          {kind === 'own' && <TextArea label="Was soll passieren?" rows={4} value={idea} onChange={(e) => setIdea(e.target.value)} />}
+          {!sourceVideo && <Segmented value={kind} options={ [['sequel', 'Fortsetzung'], ['fresh', 'Neue Video-Idee von Piko'], ['own', 'Eigene Idee']] } onChange={chooseKind} />}
+          {kind === 'own' && <TextArea label={sourceVideo ? 'Skript der neuen Fassung' : 'Was soll passieren?'} rows={sourceVideo ? 10 : 4} value={idea} onChange={(e) => setIdea(e.target.value)} />}
           {kind === 'own' && <ScriptFileButton run={run} onLoad={setIdea} />}
           {kind === 'own' && <RefineBox kind="idea" project={project} text={idea} partNumber={number} onApply={setIdea} />}
           <AntialgorithmToggle on={project.antialgorithm} onChange={(antialgorithm) => void run(
@@ -476,8 +528,8 @@ function Gallery({ project, folderId, agentId, pipeline, busy, run, waiting }: P
   </>
 }
 
-function PartTile({ part, folderId, project, busy, onOpen, onDelete }: {
-  part: TikTokPart; folderId: string; project: TikTokProject; busy: boolean; onOpen: () => void; onDelete: () => void
+function PartTile({ part, folderId, project, busy, onOpen, onDelete, onVersion }: {
+  part: TikTokPart; folderId: string; project: TikTokProject; busy: boolean; onOpen: () => void; onDelete: () => void; onVersion?: (script: string) => void
 }): React.JSX.Element {
   const { files } = usePartFiles(folderId, part)
   const done = part.stage === 'done'
@@ -488,6 +540,7 @@ function PartTile({ part, folderId, project, busy, onOpen, onDelete }: {
   const options = (el: HTMLElement): void => openBelow(el, [
     { label: done ? 'Ansehen und Feedback geben' : 'Öffnen', icon: done ? 'message-square-plus' : 'folder-open', onClick: onOpen },
     { label: 'Im Finder zeigen', icon: 'folder', onClick: () => void invoke('app.revealPath', (done ? files?.video : null) ?? files?.partDir ?? '') },
+    { label: 'Neue Fassung aus Skript …', icon: 'copy', disabled: busy || !onVersion || !done || !files?.script.trim(), onClick: () => { if (files?.script) onVersion?.(files.script) } },
     { label: 'Auf TikTok hochladen · bald', icon: 'upload', disabled: true },
     { separator: true },
     { label: 'Video löschen …', icon: 'trash-2', danger: true, disabled: busy, onClick: onDelete }

@@ -62,7 +62,7 @@ export function alignWords(words: string[], spans: Span[], total: number): Word[
     let left = t
     for (const s of spans) {
       const len = s.end - s.start
-      if (starting ? left < len - 1e-6 : left <= len) return s.start + left
+      if (starting ? left < len - 1e-6 : left <= len + 1e-6) return s.start + Math.max(0, Math.min(left, len))
       left -= len
     }
     return spans[spans.length - 1].end
@@ -82,13 +82,15 @@ export function alignWords(words: string[], spans: Span[], total: number): Word[
   let next = 0
   for (const a of anchors) {
     const tolerance = speech * (endsSentence(words[a.word]) ? 0.18 : 0.08)
-    let best = -1, bestDistance = Infinity
+    let best = -1, bestScore = Infinity
     for (let g = next; g < gaps.length; g++) {
       const d = Math.abs(gaps[g].at - a.speechAt)
-      if (gaps[g].length >= 0.15 && d < bestDistance) { best = g; bestDistance = d }
+      // A deliberate sentence break outweighs a nearby short breath.
+      const score = d - Math.min(0.65, gaps[g].length) * (endsSentence(words[a.word]) ? 0.5 : 0)
+      if (gaps[g].length >= 0.15 && d <= tolerance && score < bestScore) { best = g; bestScore = score }
       if (gaps[g].at > a.speechAt + tolerance) break
     }
-    if (best >= 0 && bestDistance <= tolerance) { cuts.push({ word: a.word, speechAt: gaps[best].at }); next = best + 1 }
+    if (best >= 0) { cuts.push({ word: a.word, speechAt: gaps[best].at }); next = best + 1 }
   }
   // Pieces between the cuts, each spread over its own stretch of speech time.
   const out: Word[] = []
@@ -114,13 +116,26 @@ const round = (n: number): number => Math.round(n * 1000) / 1000
 /** Cues for an SRT file: a few words at a time, broken at sentence ends, at most ~32 characters. */
 export function cues(words: Word[], maxChars = 32): Word[] {
   const out: Word[] = []
-  let current: Word | null = null
-  for (const w of words) {
-    if (current && (current.text.length + 1 + w.text.length > maxChars || w.start - current.end > 0.6)) { out.push(current); current = null }
-    current = current ? { text: `${current.text} ${w.text}`, start: current.start, end: w.end } : { ...w }
-    if (endsSentence(w.text)) { out.push(current); current = null }
+  let group: Word[] = []
+  const flush = (): void => {
+    if (!group.length) return
+    out.push({ text: group.map(w => w.text).join(' '), start: group[0].start, end: group[group.length - 1].end })
+    group = []
   }
-  if (current) out.push(current)
+  for (const w of words) {
+    const last = group.at(-1)
+    if (last && w.start - last.end > 0.6) flush()
+    if (group.length && [...group, w].map(x => x.text).join(' ').length > maxChars) {
+      // Avoid flashing a lone final word such as „sollen?“ for a fraction of a second.
+      const carry = endsSentence(w.text) && group.length >= 4 && last && last.text.length + 1 + w.text.length <= maxChars
+        ? group.pop() : undefined
+      flush()
+      if (carry) group.push(carry)
+    }
+    group.push(w)
+    if (endsSentence(w.text)) flush()
+  }
+  flush()
   return out
 }
 
