@@ -176,6 +176,7 @@ function FirstPart({ project, folderId, agentId, pipeline, busy, run, waiting }:
         </div>
         {mode === 'own' && <TextArea label={project.scriptMode === 'own' ? 'Dein Skript oder deine Idee' : 'Was passiert im ersten Video?'}
           rows={4} value={idea} onChange={(e) => setIdea(e.target.value)} />}
+        {mode === 'own' && <ScriptFileButton run={run} onLoad={setIdea} />}
         {mode === 'own' && <RefineBox kind="idea" project={project} text={idea} partNumber={1} onApply={setIdea} />}
         <AntialgorithmToggle on={project.antialgorithm} onChange={(antialgorithm) => void run(
           () => invoke('video.tiktok.save', folderId, { ...project, antialgorithm }))} />
@@ -192,6 +193,23 @@ function FirstPart({ project, folderId, agentId, pipeline, busy, run, waiting }:
         </div>
       </fieldset>}
   </>
+}
+
+/** Loads a script file (.md or .txt) into the idea field, where it can still be edited before the video starts. */
+function ScriptFileButton({ run, onLoad }: { run: Run; onLoad: (text: string) => void }): React.JSX.Element {
+  const [loaded, setLoaded] = useState('')
+  const pick = (): Promise<void> => run(async () => {
+    const [path] = await invoke('app.pickFiles', { title: 'Skript-Datei wählen', extensions: ['md', 'markdown', 'txt'] })
+    if (!path) return
+    const text = (await invoke('app.readTextFile', path))?.trim()
+    if (!text) throw new Error('Die Datei ist leer oder lässt sich nicht lesen.')
+    onLoad(text)
+    setLoaded(path.split(/[\\/]/).at(-1) ?? '')
+  })
+  return <div className="row tiktok-wrap">
+    <Button small icon="file-up" onClick={() => void pick()}>Skript-Datei hochladen (.md)</Button>
+    {loaded && <span className="muted" style={{ fontSize: 11 }}>„{loaded}“ übernommen – du kannst den Text oben noch ändern.</span>}
+  </div>
 }
 
 function usePartFiles(folderId: string, part: TikTokPart): { files?: PartFiles; problem: string } {
@@ -430,6 +448,7 @@ function Gallery({ project, folderId, agentId, pipeline, busy, run, waiting }: P
         <fieldset className="col tiktok-fields" disabled={busy || pipeline.running}>
           <Segmented value={kind} options={ [['sequel', 'Fortsetzung'], ['fresh', 'Neue Video-Idee von Piko'], ['own', 'Eigene Idee']] } onChange={chooseKind} />
           {kind === 'own' && <TextArea label="Was soll passieren?" rows={4} value={idea} onChange={(e) => setIdea(e.target.value)} />}
+          {kind === 'own' && <ScriptFileButton run={run} onLoad={setIdea} />}
           {kind === 'own' && <RefineBox kind="idea" project={project} text={idea} partNumber={number} onApply={setIdea} />}
           <AntialgorithmToggle on={project.antialgorithm} onChange={(antialgorithm) => void run(
             () => invoke('video.tiktok.save', folderId, { ...project, antialgorithm }))} />

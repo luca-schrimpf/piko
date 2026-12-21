@@ -28,7 +28,7 @@ Zurück: [[Piko]] · Stand nach `HANDOFF.md` (20.12.2026)
 
 ## Neue TikTok-Videos
 
-Über „Alle Videos“ → „Neues Video erstellen“ kann man eine Fortsetzung, eine eigene Idee oder „Neue Video-Idee von Piko“ wählen. Piko schlägt in diesem Fall drei Themen vor. „Drei andere Ideen“ berücksichtigt die bisherigen Videos und die zuletzt angezeigten Vorschläge. Die Skripterstellung startet nach Auswahl und Bestätigung einer Idee.
+Über „Alle Videos“ → „Neues Video erstellen“ kann man eine Fortsetzung, eine eigene Idee oder „Neue Video-Idee von Piko“ wählen. Piko schlägt in diesem Fall drei Themen vor. „Drei andere Ideen“ berücksichtigt die bisherigen Videos und die zuletzt angezeigten Vorschläge. Die Skripterstellung startet nach Auswahl und Bestätigung einer Idee. Bei „Eigene Idee“ (und beim ersten Video unter „Ich gebe den Anfang vor“) kann man statt Tippen auch eine Skript-Datei (.md/.txt) hochladen; ihr Text landet im Eingabefeld und lässt sich dort noch ändern.
 
 Pikos Vorschläge enthalten eine Bildidee für den Einstieg. Das neue Skript enthält pro Szene **Bild**, **Bewegung**, **Einblendung** und **Sprechertext**. Der Bildplan wird mit dem Skript geprüft. Der Animator erhält ihn mit den einzelnen Aufnahmedauern. Wenn eine automatische Verlängerung den Bildplan ändert, kommt das Skript zur erneuten Prüfung zurück. Ältere Skripte mit den Feldern „Bild“ und „Sprecher“ lassen sich weiterhin öffnen und verwenden.
 

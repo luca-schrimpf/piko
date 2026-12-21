@@ -4,6 +4,7 @@ tags: [piko, log]
 # Protokoll
 Zurück: [[Piko]] · Ausführlich: `desktop/HANDOFF.md`
 
+- **21.12.2026 (26):** TikTok „Eigene Idee“ (erstes Video und „Neues Video erstellen“): Knopf „Skript-Datei hochladen (.md)“ liest die Datei ins Eingabefeld (`ScriptFileButton` in `TikTokProjectPane.tsx`, nutzt `app.pickFiles`/`app.readTextFile`).
 - **21.12.2026 (25):** Swift-Version gelöscht (in den Papierkorb): `/Applications/Piko.app`, `Application Support/Piko` (5,9 GB, alte Qwen-Modelle und 405 Skills), Backup, Caches, Einstellungen sowie `Piko/`, `Piko.xcodeproj`, `Piko.entitlements`, `Vendor/`, `tools/` im Projekt. In `~/Piko` alte Agenten-Ordner (Mira, Präsentator, Spielplaner, Piko, Video, Voice, Stimmproben-Test, Builds) und alte gemeinsame Ordner (App Entwicklung, Game Entwicklung, Fakten über den Menschen ×2) entfernt. Regeln zur Swift-App aus `CLAUDE.md` und `docs/` gestrichen. Die zwei Qwen-Modelle (Stimmdesign, 1.7B), die die neue App aus dem Swift-Ordner mitbenutzt hat, liegen jetzt in `Piko Desktop/Stimmen`.
 - **21.12.2026 (24):** Update 0.1.4 vorbereitet (Stil-Seite, Blender, TikTok-Fixes): Typecheck und Build grün, neue Teile auf Windows-Fallen geprüft. `desktop/README.md` hat jetzt „Auf Windows weiterentwickeln“ und den Blender-Hinweis.
 - **21.12.2026 (23):** TikTok kann jetzt „3D mit Blender“ rendern (Render-Art im Stil-Schritt, `main/video/blender.ts`, Regeln im Animator-Auftrag). Testrender mit Blender 5.3.1 ergab ein MP4. Details in [[Module und Stand#Blender (3D mit Blender)]].
