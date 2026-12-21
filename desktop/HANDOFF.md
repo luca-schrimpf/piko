@@ -1,6 +1,6 @@
 # Übergabe: Piko Windows-Port (Stand 20.12.2026)
 
-Für die nächste KI, die am Port weiterarbeitet. Lies danach `SWARM.md` (Architektur, Dateibesitz, Mac→Windows-Ersatz) und `README.md` (Installation, Release).
+Für die nächste KI, die am Port weiterarbeitet. **Stabiles Wissen (Architektur, Regeln, Aufgaben) steht in `../docs/`, siehe `../CLAUDE.md`; diese Datei ist das ausführliche Protokoll.** Lies danach `SWARM.md` (Architektur, Dateibesitz, Mac→Windows-Ersatz) und `README.md` (Installation, Release).
 
 ## Ziel
 

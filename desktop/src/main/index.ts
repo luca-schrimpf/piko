@@ -1,5 +1,6 @@
 import { app, dialog, nativeImage, shell } from 'electron'
-import { existsSync, readFileSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { openDatabase, registerDatabase } from './db'
@@ -18,7 +19,20 @@ import { startDelivery } from './delivery'
 
 // On the Mac, ~/Library/Application Support/Piko belongs to the Swift app; keep this one's data apart while both exist.
 if (process.platform === 'darwin') app.setPath('userData', join(app.getPath('appData'), 'Piko Desktop'))
-if (!app.requestSingleInstanceLock()) app.quit()
+// "Piko Dev.app" (scripts/make-dev-app.sh): a Dock click starts `npm run dev` with this same Electron and closes itself.
+const devLauncher = !app.isPackaged && process.execPath.includes('Piko Dev.app') && !process.env.ELECTRON_RENDERER_URL
+if (devLauncher) {
+  const root = app.getAppPath()
+  let running = false
+  try { execFileSync('pgrep', ['-f', `${root}/node_modules/.bin/electron-vite`]); running = true } catch { /* none */ }
+  if (!running) {
+    const log = openSync(join(home, 'Library/Logs/PikoDev.log'), 'w')
+    spawn('/bin/zsh', ['-lc', `cd "${root}" && npm run dev`], {
+      detached: true, stdio: ['ignore', log, log], env: { ...process.env, ELECTRON_EXEC_PATH: process.execPath }
+    }).unref()
+  }
+  app.exit(0)
+} else if (!app.requestSingleInstanceLock()) app.quit()
 app.setAppUserModelId('de.piko.app')
 let quitting = false
 
@@ -50,11 +64,13 @@ app.on('before-quit', () => { quitting = true })
 // Closing the last window doesn't quit (Mac and Windows alike): the tray keeps Piko alive.
 app.on('window-all-closed', () => { /* stay */ })
 
-void app.whenReady().then(() => {
+if (!devLauncher) void app.whenReady().then(() => {
   // The packaged Mac app gets its icon from the bundle. Electron's dev launcher needs it explicitly.
   if (!app.isPackaged && app.dock) {
-    const icon = nativeImage.createFromPath(join(app.getAppPath(), 'resources', 'icon.png'))
-    if (!icon.isEmpty()) app.dock.setIcon(icon)
+    void app.dock.show() // started from a script, macOS can leave the process without a Dock tile
+    // Inside "Piko Dev.app" the bundle already carries the icon.
+    const icon = process.execPath.includes('Piko Dev.app') ? undefined : nativeImage.createFromPath(join(app.getAppPath(), 'resources', 'icon.png'))
+    if (icon && !icon.isEmpty()) app.dock.setIcon(icon)
   }
   fixPath()
   openDatabase()
