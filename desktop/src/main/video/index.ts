@@ -2,6 +2,7 @@
 // voiceovers and the Higgsfield balance. Called once at start, after the database is open.
 import { handle } from '../ipc'
 import { quietHyperframes } from './hyperframes'
+import { blenderPath } from './blender'
 import { registerTools } from '../tools/registry'
 import { folders } from '../db'
 import { duration, thumbnail } from './ffmpeg'
@@ -34,6 +35,7 @@ export function startVideo(): void {
   handle('video.tiktok.root', (folderId) => folderRoot(folderOf(folderId)))
   handle('video.tiktok.access', () => tiktok.access())
   handle('video.tiktok.stylePreview', (name) => tiktok.stylePreview(name))
+  handle('video.tiktok.blender', () => blenderPath())
   handle('video.tiktok.installedVoices', () => tiktok.installedVoiceModels())
   handle('video.tiktok.voiceReference', (folderId, selection) =>
     !!projectVoiceReference(folderRoot(folderOf(folderId)), selection.voice, tiktok.languageOf(selection).code, selection.voiceDescription))

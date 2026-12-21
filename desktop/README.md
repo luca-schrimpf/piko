@@ -34,6 +34,8 @@ Beim ersten Start führt dich der Einrichtungs-Assistent durch alles. Jeden Schr
 
 Ffmpeg und yt-dlp (für Video und Download) sind in Piko eingebaut; du musst nichts installieren.
 
+**Blender (optional):** Für TikTok-Videos mit der Render-Art „3D mit Blender“ installierst du Blender kostenlos von [blender.org](https://www.blender.org/download/) (Windows: normaler Installer, landet unter `C:\Program Files\Blender Foundation\…`). Piko findet es selbst.
+
 ## Updates
 
 Piko sucht kurz nach dem Start und danach alle vier Stunden nach neuen GitHub-Releases. Ein Banner oben im Hauptfenster zeigt die neue Version an. Unter **Einstellungen → Updates** kannst du auch gezielt suchen und den Kanal (Stabil/Beta) wählen.
@@ -64,6 +66,22 @@ npm run dist:mac       # dmg + zip (arm64 + x64) – unter dem Mac
 ```
 
 Für ein bestimmtes Ziel: `node scripts/fetch-binaries.mjs win32-arm64 win32-x64 darwin-arm64 darwin-x64`.
+
+### Auf Windows weiterentwickeln
+
+1. Installieren: [Git](https://git-scm.com/download/win) und [Node.js 24](https://nodejs.org/) (LTS-Installer).
+2. In PowerShell:
+   ```powershell
+   git clone https://github.com/luca-schrimpf/piko.git
+   cd piko\desktop
+   npm install
+   npm run fetch:bin
+   npm run dev
+   ```
+   `npm run dev` öffnet Piko im Entwicklungsmodus; Änderungen an der Oberfläche erscheinen sofort, Änderungen im Hauptprozess (`src/main/`) nach einem Neustart von `npm run dev`.
+3. Eigenen Installer bauen: `npm run dist:win` (liegt danach in `desktop\dist\`). Er ist unsigniert, SmartScreen warnt wie oben beschrieben.
+4. Nicht anfassen müssen: der Ordner `Piko/` und `Piko.xcodeproj` (das ist die alte Mac-App in Swift) sowie `scripts/make-dev-app.sh` und `scripts/build-qwen-helper.sh` (nur Mac).
+5. Änderungen zurückgeben: auf einem eigenen Branch committen und auf GitHub einen Pull Request öffnen (braucht Schreibzugriff aufs Repository, sonst einen Fork). Ein Update für alle entsteht erst, wenn Luca den Stand nach `main` übernimmt und einen Tag setzt (siehe unten).
 
 ### Release erstellen
 

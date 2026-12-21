@@ -12,6 +12,9 @@ export type StyleKind = 'preset' | 'custom'
 export type LengthMode = 'exact' | 'range'
 export type FirstPartMode = 'piko' | 'own'
 export type VideoFormat = '9:16' | '16:9'
+/** How the animator renders the picture: in code as a 2D animation (skills, HyperFrames) or as 3D with Blender, run without a window. */
+export type RenderKind = 'animation' | 'blender'
+export const BLENDER_URL = 'https://www.blender.org/download/'
 export type PartStage = 'writing' | 'script' | 'recording' | 'voice' | 'building' | 'done'
 export type PartKind = 'own' | 'sequel' | 'fresh'
 
@@ -69,6 +72,8 @@ export interface TikTokProject {
   stockMedia: boolean
   /** Caption look: '' = as the style does it, 'none' = no captions, else a HyperFrames caption style (CAPTION_STYLES). */
   captionStyle: string
+  /** 'animation' (default) or 'blender' (3D render with a bpy script). */
+  renderer: RenderKind
   setupComplete: boolean
   setupStep: number
   firstPart?: FirstPart | null
@@ -102,7 +107,7 @@ export function newProject(name: string): TikTokProject {
     version: 1, name, createdAt: new Date().toISOString(), topic: '', language: 'de-DE', voice: '', voiceDescription: '', scriptMode: 'assistant',
     styleKind: 'preset', stylePreset: '', customStyleName: '', customStyleNotes: '', referenceImages: [], lengthMode: 'range',
     lengthSeconds: 30, lengthRange: 'short', lengthMinSeconds: 60, lengthMaxSeconds: 120, format: '9:16', storyModel: '',
-    videoModel: '', antialgorithm: true, musicTracks: [], musicVolume: MUSIC_VOLUMES[1][0], stockMedia: false, captionStyle: '', setupComplete: false, setupStep: 0, firstPart: null, parts: [], helpers: {}, beginnings: []
+    videoModel: '', antialgorithm: true, musicTracks: [], musicVolume: MUSIC_VOLUMES[1][0], stockMedia: false, captionStyle: '', renderer: 'animation', setupComplete: false, setupStep: 0, firstPart: null, parts: [], helpers: {}, beginnings: []
   }
 }
 
@@ -119,6 +124,7 @@ export function normalizeProject(raw: unknown, name: string): TikTokProject {
     if (def === null || typeof v === typeof def || (Array.isArray(def) && Array.isArray(v))) out[key] = v
   }
   const p = out as unknown as TikTokProject
+  if (p.renderer !== 'blender') p.renderer = 'animation'
   p.parts = (p.parts ?? []).map((x) => ({ number: Number(x.number) || 1, idea: x.idea ?? '', kind: x.kind ?? null, stage: x.stage ?? 'writing', problem: x.problem ?? null, feedback: x.feedback ?? null, finished: x.finished ?? x.stage === 'done' }))
   return p
 }
@@ -545,6 +551,7 @@ export function projectSummary(p: TikTokProject): string {
   }
   lines.push(`- Videolänge: ${lengthText(p)}${p.lengthMode === 'exact' ? ' (genau)' : ' (ungefähr)'}`)
   lines.push(`- Format: ${formatLabel(p.format)}`)
+  lines.push(`- Render-Art: ${p.renderer === 'blender' ? '3D mit Blender (Python-Skript, ohne Fenster gerendert)' : 'Animation (Standard)'}`)
   lines.push(`- Weg vom Durchschnitt (antialgorithm): ${p.antialgorithm ? 'an' : 'aus'}`)
   lines.push(`- Hintergrundmusik: ${p.musicTracks.length ? `${p.musicTracks.length} Titel (${MUSIC_VOLUMES.find(([v]) => v === p.musicVolume)?.[1] ?? 'eigene Lautstärke'}), mischt Piko nach dem Bau unter` : 'keine'}`)
   lines.push(`- Stock-Clips und -Fotos (Pexels, Pixabay) als Zusatzmaterial: ${p.stockMedia ? 'an' : 'aus'}`)
@@ -560,7 +567,9 @@ export function projectSummary(p: TikTokProject): string {
 
 // MARK: Scripts (TikTokPipeline.parse and friends)
 
-export interface ScriptScene { number: number; title: string; picture: string; narration: string }
+export interface ScriptScene {
+  number: number; title: string; picture: string; action: string; overlay: string; narration: string
+}
 /** `sources`: the author's sources (the "Quellen:" part), shown with the script but never spoken. */
 export interface Script { title: string; voiceStyle: string; scenes: ScriptScene[]; sources: string }
 
@@ -586,11 +595,12 @@ function fieldValue(line: string, key: string): string | null {
 export function parseScript(text: string): Script {
   const script: Script = { title: '', voiceStyle: '', scenes: [], sources: '' }
   const sources: string[] = []
-  let current: { title: string; picture: string; narration: string } | null = null
-  let field = ''
+  let current: Omit<ScriptScene, 'number'> | null = null
+  let field: 'picture' | 'action' | 'overlay' | 'narration' | 'sources' | '' = ''
   const close = (): void => {
     if (!current) return
-    script.scenes.push({ number: script.scenes.length + 1, title: current.title, picture: current.picture.trim(), narration: cleanNarration(current.narration, sources) })
+    script.scenes.push({ ...current, number: script.scenes.length + 1, picture: current.picture.trim(),
+      action: current.action.trim(), overlay: current.overlay.trim(), narration: cleanNarration(current.narration, sources) })
     current = null
   }
   const afterColon = (t: string): string => { const i = t.indexOf(':'); return i >= 0 ? t.slice(i + 1).trim() : t }
@@ -599,15 +609,18 @@ export function parseScript(text: string): Script {
     let v: string | null
     if (SOURCES_LABEL.test(line)) { field = 'sources'; sources.push(line.replace(SOURCES_LABEL, '').trim()); continue }
     if (field === 'sources' && line && !line.startsWith('#')) { sources.push(line); continue }
-    if (line.startsWith('## ')) { close(); current = { title: afterColon(line.slice(3)), picture: '', narration: '' }; field = '' }
+    if (line.startsWith('## ')) {
+      close()
+      current = { title: afterColon(line.slice(3)), picture: '', action: '', overlay: '', narration: '' }
+      field = ''
+    }
     else if (line.startsWith('# ')) script.title = afterColon(line.slice(2))
     else if ((v = fieldValue(line, 'Sprechstil')) !== null) script.voiceStyle = v
     else if (current && (v = fieldValue(line, 'Bild')) !== null) { current.picture = v; field = 'picture' }
+    else if (current && (v = fieldValue(line, 'Bewegung')) !== null) { current.action = v; field = 'action' }
+    else if (current && (v = fieldValue(line, 'Einblendung')) !== null) { current.overlay = v; field = 'overlay' }
     else if (current && (v = fieldValue(line, 'Sprecher')) !== null) { current.narration = v; field = 'narration' }
-    else if (line && current) {
-      if (field === 'picture') current.picture += ' ' + line
-      if (field === 'narration') current.narration += ' ' + line
-    }
+    else if (line && current && field && field !== 'sources') current[field] += ' ' + line
   }
   close()
   script.sources = sources.filter(Boolean).join(' ').trim()
@@ -824,6 +837,8 @@ declare module '../ipc' {
     'video.tiktok.access': () => Promise<AIAccess>
     /** Absolute path of a style's preview GIF, or null. */
     'video.tiktok.stylePreview': (preview: string) => Promise<string | null>
+    /** Path of the installed Blender program, or null when Blender is missing. */
+    'video.tiktok.blender': () => Promise<string | null>
     /** Ids of the local voice models that are downloaded (best effort; [] when unknown). */
     'video.tiktok.installedVoices': () => Promise<string[] | null>
     'video.tiktok.voiceReference': (folderId: string, selection: TikTokVoiceSelection) => Promise<boolean>

@@ -18,6 +18,7 @@ import { folderRoot, mtime } from './paths'
 import { duration, mixMusic, muxNarration } from './ffmpeg'
 import { writeSubtitles } from './subtitles'
 import { fetchHyperframesSkills } from './hyperframes'
+import { BLENDER_MISSING, blenderImproveRule, blenderPath, blenderRules } from './blender'
 import { fetchStock, hasStockKey, type StockItem } from './stock'
 import { freeColor, helperSetup, languageOf, leadFolder, leadPrompt, nextSort, projectFor, randomFace, saveProject, storyModelFor, updateProject, videoModelFor } from './tiktok'
 
@@ -275,7 +276,7 @@ const KNOWLEDGE_RULES = '- Wissen zuerst: Der Sprechtext ist das Rückgrat. Hook
   '- Quellen: Alles in „Sprecher:“ wird vorgelesen. Deshalb gehören Quellenlisten, Links und Hinweise wie „nicht geprüft“ nie dorthin, ' +
   'sondern ganz ans Ende, nach der letzten Szene, als eigene Zeile „Quellen: …“ – die liest niemand vor. Im Sprechtext nennst du eine Quelle ' +
   'nur, wenn sie den Satz stärker macht und natürlich klingt, z. B. „Forscher aus Harvard haben gezeigt, dass …“; keine Aufzählung, keine Links.\n' +
-  '- Bild: höchstens zwei, drei Sätze pro Szene; es zeigt, was gerade gesagt wird, Zahlen und Schlüsselwörter als Texteinblendung.'
+  '- Bildplan: Er macht den gerade gesprochenen Fakt sichtbar. Zahlen und Schlüsselwörter gehören bei Bedarf in die Einblendung.'
 
 /** Beginning and end decide whether a video works: what every script has to get right there. */
 const ARC_RULES = `Aufbau – Anfang und Schluss entscheiden, ob das Video funktioniert:
@@ -296,14 +297,19 @@ function beginningsTask(p: TikTokProject, covered: string[]): string {
 - Jede Idee ist ein eigenes Videothema mit einem starken Hook. Wähle drei deutlich verschiedene Themen.
 - Jede Idee hat einen Kern aus zwei bis drei konkreten Fakten oder Handlungsschritten (eine Zahl, eine Ursache, ein Beispiel), die zusammen ${formatSeconds(targetSeconds(p))} Sprechtext füllen – nicht bloß einen Bildgag oder einen Mitmach-Trick. Nenn die Fakten in der Beschreibung.
 - Jede Idee hat schon ihren ersten Satz (den Hook, ohne Begrüßung) und ihren Schluss (Pointe, Twist oder Rückbezug zum Hook).
+- Nenne eine kurze Bildidee für den Hook. Sag konkret, welches Motiv zu Beginn zu sehen ist und was sich im Bild verändert.
 ${past}${previous}
 
 Antworte nur mit drei Zeilen in genau diesem Format, ohne Einleitung:
-1. <kurzer Titel> – <ein bis drei Sätze: der Hook, die zwei bis drei Fakten, der Schluss>
+1. <kurzer Titel> – <der Hook, die zwei bis drei Fakten, der Schluss und eine kurze Bildidee>
 2. …
 3. …`
 }
 
+
+const SCENE_PLAN = 'Jede Szene enthält Bild, Bewegung, Einblendung und Sprecher. Bild: Motive, Zeichenobjekte, Hintergrund, Größenverhältnis, Position und Kameraperspektive. ' +
+  'Bewegung: was beim Einstieg, am entscheidenden Sprecherwort und am Ende sichtbar passiert, inklusive Kamerabewegung oder Schnitt. ' +
+  'Einblendung: genaue Texte, Zahlen, Pfeile oder Markierungen mit Position und Zeitpunkt. Wenn nichts eingeblendet wird, schreibe „Keine“.'
 
 function storyTask(part: TikTokPart, p: TikTokProject, brief: string): string {
   const lang = languageOf(p)
@@ -326,7 +332,10 @@ Sprechertext für Pikos KI-Stimme:
 - Stimmung und Tempo ergeben sich aus der gewählten Projektstimme und deiner Wortwahl. Setz Pausen sparsam in eckige Klammern: [kurze Pause], [Pause], [lange Pause] oder [Pause 2s].
 - Ton und Anweisungen passen zum Thema und zum Stil: Bei Wissen und Fakten ruhig, klar und neugierig wie ein guter Lehrer, kaum Lachen, Pausen vor überraschenden Fakten; bei Comedy oder Storytime lebendig, mit Lachen und Timing; bei Mystery und Grusel leise, mit Flüstern und langen Pausen. Sparsam: etwa eine Anweisung alle zwei, drei Sätze, dort, wo sie wirkt.
 
-Bild: Beschreib knapp, was zu sehen ist – Figuren, Ort, Bewegung, Texteinblendungen –, so dass ein Animator es ohne Rückfrage bauen kann; das Bild dient dem gesagten Fakt. Der Untertitel ist später genau der Sprechertext ohne die Klammern.
+Bildplan für den Videoagenten:
+- ${SCENE_PLAN}
+- Mach den gesprochenen Fakt sichtbar. Benenne, was gezeichnet werden soll und woran man den Unterschied erkennt. Nenne bei wiederkehrenden Figuren ihre festen Merkmale und halte den gewählten Projektstil ein.
+- Trenne den Text im Bild von den automatisch erzeugten Untertiteln. Benutze für Beschriftungen die Videosprache, sofern das Projekt keine andere Vorgabe macht.
 
 Antworte nur mit dem Skript in genau diesem Format, ohne Einleitung und ohne Codeblock:
 
@@ -335,7 +344,9 @@ Antworte nur mit dem Skript in genau diesem Format, ohne Einleitung und ohne Cod
 Gesamtlänge: ca. <Sekunden> s
 
 ## Szene 1: Hook (ca. <Sekunden> s)
-Bild: <was im Bild passiert>
+Bild: <Figuren und Objekte mit Aussehen, Position, Umgebung und Ausschnitt>
+Bewegung: <Startbild, sichtbare Änderung am Sprecherhinweis und Übergang oder Schlussbild>
+Einblendung: <Wortlaut oder grafische Markierung mit Position und Zeitpunkt, sonst „Keine“>
 Sprecher: <gesprochener Text mit Regieanweisungen>
 
 ## Szene 2: <kurzer Name> (ca. <Sekunden> s)
@@ -348,17 +359,28 @@ Sprecher: <gesprochener Text mit Regieanweisungen>
 function lengthenTask(script: string, have: string, p: TikTokProject): string {
   return `Das Skript ist zu kurz: ${have}. Das Video soll mindestens ${formatSeconds(targetSeconds(p))} dauern, darf bis etwa ${formatSeconds(ceilingSeconds(p))} gehen. ${wordBudget(p)} ` +
     'Verlängere mit echtem Inhalt – einem weiteren Fakt, einer Zahl, dem Warum oder einem Beispiel –, nicht mit Pausen, ' +
-    'Wiederholungen oder Füllsätzen. Hook und Schluss bleiben, der neue Inhalt kommt in die Mitte. Antworte wieder nur mit dem kompletten Skript im selben Format.\n\n' + script
+    'Wiederholungen oder Füllsätzen. Hook und Schluss bleiben, der neue Inhalt kommt in die Mitte. ' +
+    `Passe den Bildplan an den neuen Inhalt an. ${SCENE_PLAN} Antworte mit dem kompletten Skript.\n\n` + script
 }
 
 function shortenTask(script: string, characters: number, limit: number, p: TikTokProject): string {
   return `Das Skript ist zu lang: ${characters} Zeichen Sprechtext, erlaubt sind höchstens ${limit} ` +
     `(das Video darf höchstens etwa ${formatSeconds(ceilingSeconds(p))} dauern). Kürz den Sprechtext, ` +
-    'ohne Hook und Schluss zu verlieren – gekürzt wird in der Mitte; passe die Bilder und Szenenlängen an. Antworte wieder nur mit dem kompletten Skript im selben Format.\n\n' + script
+    'ohne Hook und Schluss zu verlieren – gekürzt wird in der Mitte; passe den Bildplan und die Szenenlängen an. ' +
+    `${SCENE_PLAN} Antworte mit dem kompletten Skript.\n\n` + script
 }
 
 const revisionTask = (previous: string, feedback: string): string =>
-  `Überarbeite das Skript nach diesem Wunsch des Nutzers: ${feedback}\n\nHalte dich an dieselben Regeln wie beim ersten Mal – vor allem: Szene 1 ist der Hook, die letzte Szene der Schluss mit dem stärksten Satz – und antworte wieder nur mit dem kompletten Skript im selben Format.\n\nBisheriges Skript:\n\n${previous}`
+  `Überarbeite das Skript nach diesem Wunsch des Nutzers: ${feedback}\n\nHalte dich an dieselben Regeln wie beim ersten Mal – vor allem: Szene 1 ist der Hook, die letzte Szene der Schluss mit dem stärksten Satz. ${SCENE_PLAN} Antworte mit dem kompletten Skript.\n\nBisheriges Skript:\n\n${previous}`
+
+function hasScenePlan(script: Script): boolean {
+  return script.scenes.length > 0 && script.scenes.every(({ picture, action, overlay, narration }) => picture && action && overlay && narration)
+}
+
+function sameScenePlan(before: Script, after: Script): boolean {
+  const plan = (script: Script): string => JSON.stringify(script.scenes.map(({ picture, action, overlay }) => [picture, action, overlay]))
+  return plan(before) === plan(after)
+}
 
 async function recordScenes(part: TikTokPart, p: TikTokProject, script: Script, folder: AgentFolder, signal: AbortSignal): Promise<void> {
   const { model } = requireLocalVoice(p.voice)
@@ -395,7 +417,8 @@ async function recordScenes(part: TikTokPart, p: TikTokProject, script: Script, 
   } finally { rmSync(take, { recursive: true, force: true }); setStep(folder.id, null) }
 }
 
-interface Extras { subtitles: boolean; stock: StockItem[]; hyperframes: string | null }
+/** `blender`: the Blender program when the project renders in 3D with Blender, else null. */
+interface Extras { subtitles: boolean; stock: StockItem[]; hyperframes: string | null; blender: string | null }
 
 /** The finished video once more, with the user's points; the animator works from its own project files. */
 function improveTask(part: TikTokPart, p: TikTokProject, extras: Extras): string {
@@ -404,10 +427,11 @@ function improveTask(part: TikTokPart, p: TikTokProject, extras: Extras): string
 ${part.feedback}
 
 - Setz genau diese Punkte um und lass alles andere, wie es ist. Stimme, Skript und Szenenlängen bleiben gleich.
+- Lies den freigegebenen Bildplan in ${dir}/Skript.md. Motive, Bewegungen und Einblendungen daraus gelten weiter, soweit das Feedback sie nicht ändert.
 - Piko fügt die Sprecheraufnahmen selbst zum gerenderten Bild hinzu. Geräusche exportierst du separat als ${dir}/${WORK_FOLDER}/Geräusche.wav (ab Videostart, ohne Stimme und Musik).
 - Arbeite mit deinen Projektdateien in ${dir}/${WORK_FOLDER}/ weiter, nicht mit dem fertigen MP4: Darin steckt schon die Hintergrundmusik, die Piko danach wieder selbst untermischt.${p.captionStyle && p.captionStyle !== 'none' ? ` Betrifft ein Punkt nur die Untertitel, reicht der Untertitel-Durchgang (${dir}/${WORK_FOLDER}/Untertitel-Projekt/).` : ''}
 - ${p.format === '9:16' ? 'Die Sicherheitszone für TikTok gilt weiter. ' : ''}${extras.hyperframes ? 'Bei HyperFrames vor dem Rendern wieder check --json und jeden Fehler beheben.' : ''}
-- Am Ende ersetzt du ${dir}/Video/${partFolderName(part)}.mp4 durch die neue Fassung (in Video/ liegt nur dieses MP4).
+${extras.blender ? blenderImproveRule(`${dir}/${WORK_FOLDER}`, extras.blender) + '\n' : ''}- Am Ende ersetzt du ${dir}/Video/${partFolderName(part)}.mp4 durch die neue Fassung (in Video/ liegt nur dieses MP4).
 
 Antworte kurz, was du geändert hast.` + (extras.hyperframes ? '\n\n' + hyperframesRules(extras.hyperframes, p) : '')
 }
@@ -442,24 +466,40 @@ function hyperframesRules(skills: string, p: TikTokProject): string {
 - Rendert dein Stil-Skill schon selbst mit HyperFrames (eigene Version), bleib dafür bei seinem Weg; die Skills hier nimmst du für Prüfung, Bausteine und Untertitel.`
 }
 
-function videoTask(part: TikTokPart, p: TikTokProject, recs: { name: string; seconds: number }[], skillFolder: string | null, extras: Extras): string {
+function videoTask(part: TikTokPart, project: TikTokProject, script: Script, recs: { name: string; seconds: number }[], skillFolder: string | null, extras: Extras): string {
+  // Blender doesn't draw captions: "as the style does it" becomes the first caption style, laid over in the HyperFrames pass.
+  const p = extras.blender && !project.captionStyle ? { ...project, captionStyle: CAPTION_STYLES[0].id } : project
   const size = p.format === '9:16' ? '1080×1920' : '1920×1080'
   const dir = `Parts/${partFolderName(part)}`
   let text = `Bau Part ${part.number} als fertiges Video.
 
-- Skript: ${dir}/Skript.md – jede Szene mit Bild und Sprechertext. Setz das Bild genau so um, wie es dort steht.
-- Sprecheraufnahmen, eine pro Szene, in ${dir}/Stimme/:`
-  for (const r of recs) text += `\n  • ${r.name} – ${r.seconds.toFixed(2)} s`
+- Lies ${dir}/Skript.md komplett. Der freigegebene Bildplan bestimmt Motive, Positionen, Bewegungen und Einblendungen. Der Projektstil bestimmt, wie sie aussehen.
+- Setz jede Szene um und nutze ihre zugeordnete Sprecheraufnahme aus ${dir}/Stimme/. Die genannten Sprecherwörter geben den Einsatzzeitpunkt für Bewegung und Einblendungen.
+- Zeig die vorgesehenen Einblendungen mit dem angegebenen Wortlaut. „Einblendung: Keine“ lässt das Szenenbild an dieser Stelle ohne zusätzliche Beschriftung.
+
+Freigegebener Bildplan:`
+  for (const [i, scene] of script.scenes.entries()) {
+    const r = recs[i]
+    text += `\n\nSzene ${scene.number}: ${scene.title} (${r.name}, ${r.seconds.toFixed(2)} s)`
+    if (scene.picture) text += '\nBild: ' + scene.picture
+    if (scene.action) text += '\nBewegung: ' + scene.action
+    if (scene.overlay) text += '\nEinblendung: ' + scene.overlay
+  }
   text += '\n\nStil:\n'
   const style = p.styleKind === 'preset' ? findStyle(p.stylePreset) : undefined
-  if (style && skillFolder) {
+  if (style && skillFolder && extras.blender) {
+    text += `- Stil „${style.name}“ (${style.blurb}): Der Skill dazu liegt in ${skillFolder}/ (${style.skill}). Lies seine SKILL.md nur als Vorlage für Farben, ` +
+      'Figuren, Schrift und Tempo und übertrag diesen Look in 3D. Gebaut wird mit Blender, nicht mit den Werkzeugen des Skills.\n\n'
+  } else if (style && skillFolder) {
     text += `- Pflicht: Der Skill für den Stil „${style.name}“ liegt schon in ${skillFolder}/ (aus ${STYLE_SOURCES[style.source].url}). ` +
       `Such dort den passenden Skill (${style.skill}), lies zuerst seine SKILL.md samt den Dateien, auf die sie verweist, ` +
       'und bau das Video mit seinen Werkzeugen und Vorgaben. Nicht ohne den Skill bauen.\n' +
       '- Wo der Skill etwas anderes sagt als die Regeln unten (Untertitel, Länge, Stimme, Format), gelten die Regeln unten.\n\n'
   } else if (p.styleKind === 'custom') {
     text += `- Eigener Stil „${p.customStyleName}“: ${p.customStyleNotes}. Die Referenzen liegen in ${TIKTOK_REFERENCES}/ – triff ihren Look so genau wie möglich.\n`
-    if (extras.hyperframes) {
+    if (extras.blender) {
+      text += '- Schau dir jede Referenz an, schreib ihren Look (Farben als Hex, Formen, Licht, Kamera, Tempo) als SPEC.md in den Arbeitsordner und bau ihn in Blender in 3D nach.\n'
+    } else if (extras.hyperframes) {
       text += `- Bau das Video mit HyperFrames (Skills in ${extras.hyperframes}/, siehe unten). Lies zuerst ${extras.hyperframes}/hyperframes/SKILL.md und dann ` +
         `references/look.md, Abschnitt „From a reference“: Schau dir jede Referenz an und schreib ihren Look als Zahlen auf (Farben als Hex, Schriften mit Gewicht, ` +
         'Größen, Schnittlängen, wie Titel kommen und gehen, Art der Übergänge), getrennt nach gemessen und geschätzt. Leg das als SPEC.md im Arbeitsordner ab ' +
@@ -486,6 +526,7 @@ ${textRules}
 - Piko läuft auf ${process.platform === 'win32' ? 'Windows (PowerShell, Pfade mit \\)' : process.platform === 'darwin' ? 'macOS' : 'Linux'}.
 
 Antworte am Ende kurz mit dem Pfad des Videos und was du gebaut hast.`
+  if (extras.blender) text += '\n\n' + blenderRules(p, dir, `${dir}/${WORK_FOLDER}`, extras.blender)
   if (extras.hyperframes) text += '\n\n' + hyperframesRules(extras.hyperframes, p)
   if (extras.stock.length) {
     text += `\n\nZusätzliches Material: Piko hat zu den Szenen passende Stock-Clips und -Fotos (Pexels, Pixabay) geladen, nach Szenen sortiert in ${dir}/${STOCK_FOLDER}/ (Quellen in ${STOCK_FOLDER}/Quellen.md):`
@@ -752,6 +793,11 @@ async function step(lead: Agent, folder: AgentFolder, signal: AbortSignal, resum
       const longer = cleaned(await assign(lengthenTask(script, `${chars} Zeichen Sprechtext, nötig sind mindestens ${characterFloor(project)}`, project), author, lead, signal, true))
       if (parseScript(longer).scenes.length) script = longer
     }
+    if (!hasScenePlan(parseScript(script))) {
+      setStep(folder.id, 'Vervollständigt den Bildplan')
+      script = cleaned(await assign(`Vervollständige die fehlenden Angaben im folgenden Skript. Behalte vorhandenen Sprechertext und die Reihenfolge der Szenen bei. ${SCENE_PLAN}\n\n${script}`, author, lead, signal, true))
+      if (!hasScenePlan(parseScript(script))) throw new Error('Das Skript braucht für jede Szene Bild, Bewegung, Einblendung und Sprechertext.')
+    }
     setStep(folder.id, null)
     writeFileSync(scriptPath(part, folder), script)
     updateLast(folder, (x) => { x.stage = 'script'; x.feedback = null })
@@ -760,13 +806,15 @@ async function step(lead: Agent, folder: AgentFolder, signal: AbortSignal, resum
 
   if (part.stage === 'recording') {
     const currentScript = readScript(part, folder)
+    const approved = parseScript(currentScript)
     let takeScript = currentScript
     if (part.feedback?.trim()) {
       const author = helper('story', project, folder)
       setStep(folder.id, 'Passt den Sprechertext an dein Feedback an')
-      takeScript = cleaned(await assign(revisionTask(currentScript, part.feedback) +
-        '\nPasse nur den Sprechertext, seine Satzzeichen und Pausen an. Die Stimme bleibt fest. Szenen und Bildbeschreibungen bleiben gleich.',
+      takeScript = cleaned(await assign(`Überarbeite nur die Sprecherzeilen im Skript nach diesem Wunsch: ${part.feedback}
+Behalte alle Szenenüberschriften, Bilder, Bewegungen und Einblendungen wortgetreu bei. Gib das vollständige Skript zurück.\n\n${currentScript}`,
       author, lead, signal, true))
+      if (!sameScenePlan(approved, parseScript(takeScript))) throw new Error('Bei der Überarbeitung wurde der freigegebene Bildplan verändert. Versuch es noch einmal.')
     }
     await recordScenes(part, project, parseScript(takeScript), folder, signal)
     if (takeScript !== currentScript) writeFileSync(scriptPath(part, folder), takeScript)
@@ -779,9 +827,19 @@ async function step(lead: Agent, folder: AgentFolder, signal: AbortSignal, resum
       const current = readScript(part, folder)
       const longer = cleaned(await assign(lengthenTask(current, `die Aufnahme dauert nur ${recorded.toFixed(1)} s`, project), author, lead, signal, true))
       setStep(folder.id, null)
-      if (parseScript(longer).scenes.length && spokenCharacters(parseScript(longer)) > spokenCharacters(parseScript(current))) {
-        await recordScenes(part, project, parseScript(longer), folder, signal)
-        writeFileSync(scriptPath(part, folder), longer)
+      const extended = parseScript(longer)
+      if (extended.scenes.length && extended.scenes.every((scene) => scene.narration) && spokenCharacters(extended) > spokenCharacters(approved)) {
+        if (sameScenePlan(approved, extended)) {
+          await recordScenes(part, project, extended, folder, signal)
+          writeFileSync(scriptPath(part, folder), longer)
+        } else if (hasScenePlan(extended)) {
+          writeFileSync(scriptPath(part, folder), longer)
+          updateLast(folder, (x) => {
+            x.stage = 'script'; x.feedback = null
+            x.problem = 'Die Aufnahme war zu kurz. Piko hat das Skript verlängert und den Bildplan angepasst. Bitte prüfe die Änderungen vor der Aufnahme.'
+          })
+          return
+        }
       }
     }
     updateLast(folder, (x) => { x.stage = 'voice'; x.feedback = null })
@@ -792,10 +850,18 @@ async function step(lead: Agent, folder: AgentFolder, signal: AbortSignal, resum
     const animator = helper('video', project, folder)
     const before = video(part, folder)
     const beforeDate = before ? mtime(before) : 0
+    const script = parseScript(readScript(part, folder))
+    const audioFiles = recordings(part, folder)
     const recs: { path: string; name: string; seconds: number }[] = []
-    for (const f of recordings(part, folder)) recs.push({ path: f, name: f.split(/[/\\]/).pop() ?? f, seconds: (await duration(f)) ?? 0 })
-    if (recs.length !== parseScript(readScript(part, folder)).scenes.length || !recs.length || recs.some((r) => !r.seconds)) {
+    for (const f of audioFiles) recs.push({ path: f, name: f.split(/[/\\]/).pop() ?? f, seconds: (await duration(f)) ?? 0 })
+    if (recs.length !== script.scenes.length || !recs.length || recs.some((r) => !r.seconds)) {
       throw new Error('Für jede Skriptszene wird eine lesbare Sprecheraufnahme benötigt.')
+    }
+    // 3D with Blender: the program must be there before the animator starts.
+    let blender: string | null = null
+    if (project.renderer === 'blender') {
+      blender = blenderPath()
+      if (!blender) throw new Error(BLENDER_MISSING)
     }
     // The style's skill, fetched by Piko so the animator always builds with it.
     let skillFolder: string | null = null
@@ -808,22 +874,22 @@ async function step(lead: Agent, folder: AgentFolder, signal: AbortSignal, resum
     setStep(folder.id, 'Lädt die HyperFrames-Werkzeuge')
     const hyperframes = await fetchHyperframesSkills(folder, signal)
     setStep(folder.id, null)
-    const extras: Extras = { subtitles: existsSync(join(partDir(part, folder), 'Untertitel.json')), stock: [], hyperframes }
+    const extras: Extras = { subtitles: existsSync(join(partDir(part, folder), 'Untertitel.json')), stock: [], hyperframes, blender }
     if (!resume) {
       // The timing of every word, measured on the recordings, so the subtitles sit exactly on the voice.
       setStep(folder.id, 'Misst den Takt für die Untertitel')
-      try { extras.subtitles = !!await writeSubtitles(parseScript(readScript(part, folder)), recordings(part, folder), partDir(part, folder), signal) }
+      try { extras.subtitles = !!await writeSubtitles(script, audioFiles, partDir(part, folder), signal) }
       catch (e) { if (signal.aborted) throw new Cancelled(); extras.subtitles = false }
       // Extra material from the stock libraries, only when the user wants it and a key is there.
       if (project.stockMedia && hasStockKey() && !part.feedback) {
         setStep(folder.id, 'Sucht passende Stock-Clips und -Fotos')
-        try { extras.stock = await fetchStock(parseScript(readScript(part, folder)), project, partDir(part, folder), signal) }
+        try { extras.stock = await fetchStock(script, project, partDir(part, folder), signal) }
         catch (e) { if (signal.aborted) throw new Cancelled() }
       }
       setStep(folder.id, null)
     }
     // Commands of the coding agent are asked in its chat (not unattended), like on the Mac.
-    const answer = await assign(resume ? 'weiter' : (part.feedback ? improveTask(part, project, extras) : videoTask(part, project, recs, skillFolder, extras) + lessons(folder)), animator, lead, signal, false)
+    const answer = await assign(resume ? 'weiter' : (part.feedback ? improveTask(part, project, extras) : videoTask(part, project, script, recs, skillFolder, extras) + lessons(folder)), animator, lead, signal, false)
     tidyVideoFolder(part, folder)
     const made = video(part, folder)
     if (!made || mtime(made) <= beforeDate) throw new Error(`Es liegt noch kein fertiges Video im Ordner. Antwort des Animators: ${answer.slice(0, 300)}`)

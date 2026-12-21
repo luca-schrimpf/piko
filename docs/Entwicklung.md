@@ -13,6 +13,8 @@ Zurück: [[Piko]]
 ## Testen per Skript
 `npx electron-vite dev -- --remote-debugging-port=9222`, dann `node scripts/cdp.mjs shot bild.png` / `eval "<JS>"` / `click "<Text>"`.
 
+Abgeschottet testen (eigene Daten, eigenes `~/Piko`, läuft neben einer offenen Piko Dev): `HOME=<Testordner>/home PIKO_TEST_DATA=<Testordner>/data npx electron-vite dev -- --remote-debugging-port=9222`. Mit `app.info` prüfen, dass `pikoRoot` und `userData` im Testordner liegen. Der Haupt-Prozess merkt sich TikTok-Projekte: Änderungen über `video.tiktok.save`, nicht in der Datei.
+
 ## Befehle
 `npm run fetch:bin` (ffmpeg/yt-dlp laden), `scripts/build-qwen-helper.sh` (Qwen-Hilfsprogramm, nur Mac mit Apple-Chip), `npm run pack` (Test-Build), `npm run dist:mac`, `npm run dist:win`.
 

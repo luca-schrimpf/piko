@@ -4,8 +4,8 @@ import { Icon } from '@/components/Icon'
 import { invoke } from '@/lib/api'
 import { formatBytes, useCatalog, useLibrary } from '../voice/hooks'
 import {
-  CLAUDE_API_MODELS, CLAUDE_SUBSCRIPTION_MODELS, CODEX_MODELS, companyOf, newestOnly, LENGTH_CUSTOM, MUSIC_VOLUMES, STOCK_KEYS, OPENAI_MODELS, STYLE_SOURCES, TIKTOK_FIRST_REFERENCE_LIMIT,
-  CAPTION_STYLES, TIKTOK_LANGUAGES, VIDEO_LENGTHS, VIDEO_STYLES, findLanguage, findStyle, flag, formatSeconds, languageCode, lengthText,
+  BLENDER_URL, CLAUDE_API_MODELS, CLAUDE_SUBSCRIPTION_MODELS, CODEX_MODELS, companyOf, newestOnly, LENGTH_CUSTOM, MUSIC_VOLUMES, STOCK_KEYS, OPENAI_MODELS, STYLE_SOURCES, TIKTOK_FIRST_REFERENCE_LIMIT,
+  CAPTION_STYLES, captionText, TIKTOK_LANGUAGES, VIDEO_LENGTHS, VIDEO_STYLES, findLanguage, findStyle, flag, formatSeconds, languageCode, lengthText,
   modelDisplayName, providerOf, readiness, recommendedStory, recommendedVideo, styleAspect, tiktokModel, usageLevel, usageText,
   videoReadiness, type AIAccess, type CaptionStyle, type Recommendation, type StyleSource, type TikTokModel, type TikTokProject, type TikTokVoiceSelection, type VideoStyle
 } from '@shared/api/video'
@@ -116,7 +116,7 @@ export function TikTokSetup({ initial, leadId, folderId, onClose, run, busy }: {
 // MARK: Step layout
 
 function StepFrame({ title, subtitle, hint = 'Das kannst du später jederzeit in den Projekt-Einstellungen anpassen.', children }: {
-  title: string; subtitle?: string; hint?: string | null; children: ReactNode
+  title: string; subtitle?: string; hint?: string | null; children?: ReactNode
 }): React.JSX.Element {
   return <div className="col" style={{ gap: 20 }}>
     <div className="col" style={{ gap: 8 }}>
@@ -372,8 +372,57 @@ function StyleStep({ draft, patch, folderId, editing, run }: {
 }): React.JSX.Element {
   // The styles made in the chosen format come first.
   const order: StyleSource[] = draft.format === '9:16' ? ['animation', 'shorts', 'stickman'] : ['stickman', 'animation', 'shorts']
+  const chosen = findStyle(draft.stylePreset)
+  const [source, setSource] = useState<StyleSource>(chosen?.source ?? order[0])
+  const look = useRef<HTMLElement>(null)
+  const captions = useRef<HTMLElement>(null)
+  const extras = useRef<HTMLElement>(null)
+  const sections = [look, captions, extras]
+  const [active, setActive] = useState(0)
+
+  // The part in view lights up in the bar above, so it's clear there is more below the styles.
+  useEffect(() => {
+    const scroller = look.current?.closest('.tiktok-scroll')
+    if (!scroller) return
+    const update = (): void => {
+      const top = scroller.getBoundingClientRect().top + 120
+      const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4
+      let index = 0
+      sections.forEach((section, i) => { if (section.current && section.current.getBoundingClientRect().top <= top) index = i })
+      setActive(atEnd ? sections.length - 1 : index)
+    }
+    update()
+    scroller.addEventListener('scroll', update, { passive: true })
+    return () => scroller.removeEventListener('scroll', update)
+  }, [])
+  // A direct jump: smooth scrolling stalled after a few pixels in Electron.
+  const jump = (index: number): void => sections[index].current?.scrollIntoView({ block: 'start' })
+
+  const lookValue = draft.styleKind === 'custom'
+    ? (draft.referenceImages.length ? draft.customStyleName.trim() || 'Eigener Stil' : 'Noch offen')
+    : chosen?.name ?? 'Noch offen'
+  const extrasCount = draft.musicTracks.length + (draft.stockMedia ? 1 : 0)
+  const parts: { title: string; value: string; done: boolean }[] = [
+    { title: 'Look', value: lookValue, done: lookValue !== 'Noch offen' },
+    { title: 'Untertitel', value: captionText(draft).replace(/^./, (c) => c.toUpperCase()), done: true },
+    { title: 'Extras', value: extrasCount ? `${extrasCount} gewählt` : 'Optional', done: extrasCount > 0 }
+  ]
+
   return <>
-    <StepFrame title="Welcher Stil passt zu deinen Videos?">
+    <StepFrame title="Welcher Stil passt zu deinen Videos?"
+      subtitle="Drei Teile: der Look des Videos, die Untertitel und – wenn du willst – Musik und Stock-Material." />
+    <nav className="tiktok-sections" aria-label="Teile dieses Schritts">
+        {parts.map((part, index) => <button key={part.title} className={index === active ? 'on' : ''} aria-current={index === active ? 'true' : undefined} onClick={() => jump(index)}>
+          <span className={`tiktok-sections-num ${part.done ? 'done' : ''}`}>{part.done ? <Icon name="check" size={11} strokeWidth={3} /> : index + 1}</span>
+          <span className="col" style={{ gap: 1, minWidth: 0 }}>
+            <span className="tiktok-sections-title">{part.title}</span>
+            <span className="tiktok-sections-value ellipsis">{part.value}</span>
+          </span>
+        </button>)}
+      </nav>
+
+    <section ref={look} className="col tiktok-part" style={{ gap: 16 }}>
+      <PartHead number={1} title="Look" detail="Format, Render-Art und Stil des Videos." />
       <div className="col" style={{ gap: 12 }}>
         <div className="row" style={{ gap: 12 }}>
           <span className="muted tiktok-rowlabel">Format</span>
@@ -383,14 +432,71 @@ function StyleStep({ draft, patch, folderId, editing, run }: {
           <span className="muted tiktok-rowlabel">Stil</span>
           <Segmented value={draft.styleKind} options={[['preset', 'Stil auswählen'], ['custom', 'Eigenen Stil hochladen']]} onChange={(styleKind) => patch({ styleKind })} />
         </div>
+        <RenderPicker draft={draft} patch={patch} />
       </div>
-    </StepFrame>
-    {draft.styleKind === 'preset'
-      ? <div className="col" style={{ gap: 28 }}>{order.map((source) => <StyleSection key={source} source={source} draft={draft} patch={patch} />)}</div>
-      : <CustomStyle draft={draft} patch={patch} folderId={folderId} editing={editing} run={run} />}
-    <CaptionPicker draft={draft} patch={patch} />
-    <Extras draft={draft} patch={patch} folderId={folderId} run={run} />
+      {draft.styleKind === 'preset'
+        ? <>
+          <div className="row tiktok-wrap" style={{ gap: 12 }}>
+            <span className="muted tiktok-rowlabel">Sammlung</span>
+            <Segmented value={source} onChange={setSource}
+              options={order.map((s) => [s, `${STYLE_SOURCES[s].title.replace(/^Claude /, '')} · ${VIDEO_STYLES.filter((v) => v.source === s).length}`] as [StyleSource, string])} />
+          </div>
+          <StyleSection source={source} draft={draft} patch={patch} />
+          {chosen && chosen.source !== source && <span className="muted" style={{ fontSize: 12 }}>
+            Gewählt ist „{chosen.name}“ aus {STYLE_SOURCES[chosen.source].title}.{' '}
+            <button className="tiktok-link" onClick={() => setSource(chosen.source)}>Zeigen</button></span>}
+        </>
+        : <CustomStyle draft={draft} patch={patch} folderId={folderId} editing={editing} run={run} />}
+      <button className="tiktok-nextpart" onClick={() => jump(1)}>
+        <span>Weiter zu den Untertiteln</span><Icon name="arrow-down" size={14} />
+      </button>
+    </section>
+
+    <section ref={captions} className="col tiktok-part" style={{ gap: 16 }}>
+      <PartHead number={2} title="Untertitel" detail="Passt zu jedem Stil. Piko legt sie nach dem Bau genau im Takt der Stimme über das Video und hält sie aus dem Bereich heraus, den TikToks Knöpfe verdecken. Fahr mit der Maus über einen Look für die Vorschau." />
+      <CaptionPicker draft={draft} patch={patch} />
+      <button className="tiktok-nextpart" onClick={() => jump(2)}>
+        <span>Weiter zu den Extras</span><Icon name="arrow-down" size={14} />
+      </button>
+    </section>
+
+    <section ref={extras} className="col tiktok-part" style={{ gap: 16 }}>
+      <PartHead number={3} title="Extras" detail="Optional: Hintergrundmusik und kostenlose Stock-Clips." />
+      <Extras draft={draft} patch={patch} folderId={folderId} run={run} />
+    </section>
   </>
+}
+
+function PartHead({ number, title, detail }: { number: number; title: string; detail: string }): React.JSX.Element {
+  return <div className="row tiktok-parthead">
+    <span className="tiktok-partnum">{number}</span>
+    <div className="col" style={{ gap: 3, minWidth: 0 }}>
+      <h3 className="tiktok-parttitle">{title}</h3>
+      <span className="secondary" style={{ fontSize: 12, maxWidth: 680 }}>{detail}</span>
+    </div>
+  </div>
+}
+
+/** How the picture is made: a 2D animation in code (default) or a 3D scene rendered by Blender without a window. */
+function RenderPicker({ draft, patch }: { draft: TikTokProject; patch: Patch }): React.JSX.Element {
+  const [blender, setBlender] = useState<string | null | undefined>(undefined)
+  const check = (): void => { void invoke('video.tiktok.blender').then(setBlender) }
+  useEffect(check, [])
+  return <div className="col" style={{ gap: 8 }}>
+    <div className="row" style={{ gap: 12 }}>
+      <span className="muted tiktok-rowlabel">Render-Art</span>
+      <Segmented value={draft.renderer} options={[['animation', 'Animation (Standard)'], ['blender', '3D mit Blender']]} onChange={(renderer) => patch({ renderer })} />
+    </div>
+    {draft.renderer === 'blender' && <div style={{ paddingLeft: 80 }}>
+      {blender === null
+        ? <div className="row tiktok-wrap" style={{ gap: 8, fontSize: 12 }}>
+            <span style={{ color: 'var(--waiting)' }}>Blender fehlt. Installier es kostenlos, dann baut der Animator deine Videos in 3D.</span>
+            <a className="muted" style={{ fontSize: 12, cursor: 'pointer' }} onClick={() => void invoke('app.openExternal', BLENDER_URL)}>blender.org</a>
+            <Button small kind="ghost" onClick={check}>Nochmal prüfen</Button>
+          </div>
+        : <Hint>Der Animator baut jede Szene als 3D-Szene in Blender und rendert sie im Hintergrund. Stimme, Untertitel und Musik legt Piko danach wie gewohnt darüber. Dauert länger als eine Animation.</Hint>}
+    </div>}
+  </div>
 }
 
 /** Caption look for every style: the style's own, none, or one of HyperFrames' caption styles laid over the finished video. */
@@ -406,20 +512,14 @@ function CaptionPicker({ draft, patch }: { draft: TikTokProject; patch: Patch })
         <span className="muted tiktok-twolines" style={{ fontSize: 11 }}>{detail}</span>
       </span>
     </button>
-  return <section className="col" style={{ gap: 12, marginTop: 12 }}>
-    <div className="col" style={{ gap: 3 }}>
-      <h3 className="tiktok-subhead">Untertitel</h3>
-      <span className="secondary" style={{ fontSize: 12, maxWidth: 680 }}>
-        Wähl einen Untertitel-Look. Er passt zu jedem Stil: Piko legt die Untertitel nach dem Bau genau im Takt der Stimme über das Video und hält sie aus dem Bereich heraus, den TikToks Knöpfe verdecken. Fahr mit der Maus über einen Stil für die Vorschau.
-      </span>
-    </div>
+  return <div className="col" style={{ gap: 12 }}>
     <div className="tiktok-styles landscape">
       {plain('', 'Wie der Stil es macht', 'Untertitel so, wie der Videostil sie vorsieht', 'wand-sparkles')}
       {plain('none', 'Keine Untertitel', 'Nur die Texteinblendungen aus dem Skript', 'captions-off')}
       {CAPTION_STYLES.map((style) => <CaptionTile key={style.id} style={style} selected={draft.captionStyle === style.id} onClick={() => patch({ captionStyle: style.id })} />)}
     </div>
     <span className="muted" style={{ fontSize: 11 }}>Untertitel-Stile aus HyperFrames von HeyGen (Apache-2.0); die Vorschauen kommen aus dem Internet.</span>
-  </section>
+  </div>
 }
 
 function CaptionTile({ style, selected, onClick }: { style: CaptionStyle; selected: boolean; onClick: () => void }): React.JSX.Element {
@@ -571,8 +671,7 @@ function Extras({ draft, patch, folderId, run }: { draft: TikTokProject; patch: 
     }
     patch({ musicTracks: tracks })
   }
-  return <div className="col" style={{ gap: 12, maxWidth: 680, marginTop: 12 }}>
-    <h3 className="tiktok-subhead">Zusätzlich</h3>
+  return <div className="col" style={{ gap: 12, maxWidth: 680 }}>
     <div className="card col" style={{ padding: 14, gap: 12 }}
       onDragOver={(e) => { e.preventDefault(); setDropping(true) }} onDragLeave={() => setDropping(false)}
       onDrop={(e) => { e.preventDefault(); setDropping(false); void add([...e.dataTransfer.files].map((f) => window.piko.pathForFile(f)).filter(Boolean)) }}>

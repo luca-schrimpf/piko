@@ -19,7 +19,7 @@ import './tiktok.css'
 type Run = (work: () => Promise<void>) => Promise<void>
 
 const stageLabel: Record<PartStage, string> = {
-  writing: 'Skript wird geschrieben', script: 'Skript prüfen', recording: 'Stimme wird aufgenommen',
+  writing: 'Skript und Bildplan werden geschrieben', script: 'Skript und Bildplan prüfen', recording: 'Stimme wird aufgenommen',
   voice: 'Aufnahme anhören', building: 'Video wird gebaut', done: 'Video fertig'
 }
 
@@ -236,10 +236,16 @@ function PartDetail({ part, current, ...props }: ProjectProps & { part: TikTokPa
     <h2>{script.title || `Video ${part.number}`}</h2>
     <div className="row tiktok-wrap"><Chip>{formatLabel(project.format)}</Chip><Chip>{part.stage === 'done' && !part.finished ? 'Feedback offen' : stageLabel[part.stage]}</Chip></div>
     {part.stage === 'script' && <>
+      {part.problem && <p role="status">{part.problem}</p>}
       {script.scenes.length > 1 && <ArcCheck first={script.scenes[0].narration} last={script.scenes[script.scenes.length - 1].narration} />}
       {script.scenes.map((scene) => <article className="card col tiktok-card" key={scene.number}>
         <strong>{scene.number}. {scene.title}</strong>
-        {scene.picture && <p className="secondary">{scene.picture}</p>}
+        <dl className="tiktok-scene-plan">
+          {([['Bild', scene.picture], ['Bewegung', scene.action], ['Einblendung', scene.overlay]] as const)
+            .filter(([, text]) => !!text)
+            .map(([label, text]) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}
+        </dl>
+        <span className="muted">Sprechertext</span>
         <NarrationText text={scene.narration} />
       </article>)}
       {script.sources && <p className="muted" style={{ fontSize: 12, userSelect: 'text' }}>Quellen (werden nicht vorgelesen): {script.sources}</p>}
@@ -263,7 +269,7 @@ function PartDetail({ part, current, ...props }: ProjectProps & { part: TikTokPa
       </>}
     </div>
     {review && feedback !== null && <div className="col">
-      <TextArea label={part.stage === 'script' ? 'Was soll am Skript anders werden?' : 'Was soll an der Aufnahme anders werden?'}
+      <TextArea label={part.stage === 'script' ? 'Was soll sich am Skript oder Bildplan ändern?' : 'Was soll an der Aufnahme anders werden?'}
         rows={3} value={feedback} onChange={(e) => setFeedback(e.target.value)} />
       <div className="row">
         <Button onClick={() => setFeedback(null)}>Abbrechen</Button>

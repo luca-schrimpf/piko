@@ -20,6 +20,8 @@ import { startDelivery } from './delivery'
 
 // On the Mac, ~/Library/Application Support/Piko belongs to the Swift app; keep this one's data apart while both exist.
 if (process.platform === 'darwin') app.setPath('userData', join(app.getPath('appData'), 'Piko Desktop'))
+// Isolated tests in development only: own data folder (start with HOME=<test folder> too, so ~/Piko is the test's).
+if (!app.isPackaged && process.env.PIKO_TEST_DATA) app.setPath('userData', process.env.PIKO_TEST_DATA)
 // "Piko Dev.app" (scripts/make-dev-app.sh): a Dock click starts `npm run dev` with this same Electron and closes itself.
 const devLauncher = !app.isPackaged && process.execPath.includes('Piko Dev.app') && !process.env.ELECTRON_RENDERER_URL
 if (devLauncher) {
