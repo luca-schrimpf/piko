@@ -119,6 +119,26 @@ export function clock(seconds: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${Math.floor(total / 60)}:${String(s).padStart(2, '0')}`
 }
 
+/** Uses the approved scene recordings as the narration track, with effects from a separate file if supplied. */
+export async function muxNarration(video: string, scenes: { path: string; seconds: number }[], effects: string | null, output: string, signal: AbortSignal): Promise<void> {
+  const picture = await probe(video)
+  if (!picture?.hasVideo || !picture.duration) throw new Error('Das gerenderte Video ließ sich nicht lesen.')
+  if (!scenes.length || scenes.some((scene) => !scene.seconds)) throw new Error('Die Sprecheraufnahmen fehlen oder sind unlesbar.')
+  const narrationSeconds = scenes.reduce((total, scene) => total + scene.seconds, 0)
+  if (picture.duration + 0.1 < narrationSeconds) throw new Error('Das gerenderte Bild endet vor dem Sprechertext. Das Video muss neu gebaut werden.')
+
+  const inputs = scenes.flatMap(({ path }) => ['-i', path])
+  const filters = scenes.map((_, i) => `[${i + 1}:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[s${i}]`)
+  filters.push(scenes.map((_, i) => `[s${i}]`).join('') + `concat=n=${scenes.length}:v=0:a=1,apad=whole_dur=${picture.duration}[voice]`)
+  if (effects) {
+    inputs.push('-i', effects)
+    filters.push(`[${scenes.length + 1}:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=0.25[effects]`)
+    filters.push('[voice][effects]amix=inputs=2:duration=first:normalize=0[mix]')
+  }
+  await ffmpeg(['-i', video, ...inputs, '-filter_complex', filters.join(';'), '-map', '0:v:0', '-map', effects ? '[mix]' : '[voice]',
+    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', output], { signal })
+}
+
 /**
  * Background music under a finished video: looped to the video's length, ducked while the voice speaks (sidechain),
  * faded in over 1 s and out over the last 3 s (like MoneyPrinterTurbo). The picture is copied, not re-encoded.

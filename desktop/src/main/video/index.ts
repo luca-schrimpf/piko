@@ -13,6 +13,7 @@ import { balanceState, refresh } from './higgsfield'
 import { watchVideoTool } from './watch'
 import { voiceoverTool } from './voiceover'
 import { refine } from './refine'
+import { confirmVoiceReference, previewVoice, projectVoiceReference } from '../voice/service'
 
 function folderOf(id: string): NonNullable<ReturnType<typeof folders.get>> {
   const f = folders.get(id)
@@ -34,6 +35,16 @@ export function startVideo(): void {
   handle('video.tiktok.access', () => tiktok.access())
   handle('video.tiktok.stylePreview', (name) => tiktok.stylePreview(name))
   handle('video.tiktok.installedVoices', () => tiktok.installedVoiceModels())
+  handle('video.tiktok.voiceReference', (folderId, selection) =>
+    !!projectVoiceReference(folderRoot(folderOf(folderId)), selection.voice, tiktok.languageOf(selection).code, selection.voiceDescription))
+  handle('video.tiktok.previewVoiceReference', (folderId, selection) => {
+    const { voice, voiceDescription } = selection
+    const code = tiktok.languageOf(selection).code
+    const approved = projectVoiceReference(folderRoot(folderOf(folderId)), voice, code, voiceDescription)
+    return previewVoice(voice, code, '', voiceDescription, true, approved)
+  })
+  handle('video.tiktok.confirmVoiceReference', (folderId, selection) =>
+    confirmVoiceReference(folderRoot(folderOf(folderId)), selection.voice, tiktok.languageOf(selection).code, selection.voiceDescription))
   handle('video.tiktok.state', (folderId) => pipeline.pipelineState(folderId))
   handle('video.tiktok.partFiles', (folderId, number) => pipeline.partFiles(folderOf(folderId), number))
   handle('video.tiktok.suggestBeginnings', (leadId) => pipeline.suggestBeginnings(leadId))

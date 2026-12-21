@@ -34,6 +34,7 @@ const languageNames: Record<string, string> = {
 
 /** How the voice is given to the model: 'design' = a description (VoiceDesign), 'speaker' = "Name, how" (CustomVoice), 'none'. */
 export type VoiceStyle = 'design' | 'speaker' | 'none'
+export interface VoiceReference { audio: string; text: string }
 
 /** What the model gets as `voice` (QwenSpeech.voice). */
 export function voicePrompt(style: VoiceStyle, speaker: string, language: string, description: string | null, direction: string | null): string | null {
@@ -86,6 +87,7 @@ export function pieces(text: string, limit = 300): string[] {
 // MARK: The helper process
 
 let child: ChildProcessWithoutNullStreams | null = null
+const loadedFolders = new Set<string>()
 let nextId = 1
 const waiting = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>()
 
@@ -117,6 +119,7 @@ function helper(): ChildProcessWithoutNullStreams {
   c.stderr.on('data', (t: string) => { errors = (errors + t).slice(-2000) })
   const gone = (why: string): void => {
     if (child === c) child = null
+    loadedFolders.clear()
     for (const [, w] of waiting) w.reject(new Error(why))
     waiting.clear()
   }
@@ -139,16 +142,34 @@ function call(request: Record<string, unknown>): Promise<Record<string, unknown>
 }
 
 /** Frees the memory of a model (or quits the helper when nothing else is loaded). */
-export function unloadQwen(folder: string): void {
-  if (child) void call({ op: 'unload', model: folder }).catch(() => undefined)
+export async function unloadQwen(folder: string): Promise<void> {
+  if (child && loadedFolders.delete(folder)) await call({ op: 'unload', model: folder }).catch(() => undefined)
 }
 export function quitQwen(): void { child?.kill(); child = null }
+
+/** A reference take can start or end with seconds of near silence. Keep the ends of words and natural breaths. */
+function trimReferenceSilence(samples: Float32Array, rate: number): Float32Array {
+  const frame = Math.round(rate * 0.02)
+  let first = -1, last = 0
+  for (let start = 0; start < samples.length; start += frame) {
+    const end = Math.min(start + frame, samples.length)
+    let energy = 0
+    for (let i = start; i < end; i++) energy += samples[i] ** 2
+    if (energy / (end - start) < 0.004 ** 2) continue
+    if (first < 0) first = start
+    last = end
+  }
+  if (first < 0) throw new Error('Das Qwen-Referenzmodell hat nur Stille erzeugt. Bitte versuche die Aufnahme erneut.')
+  const start = first > rate * 0.35 ? first - Math.round(rate * 0.12) : 0
+  const end = samples.length - last > rate * 0.35 ? last + Math.round(rate * 0.18) : samples.length
+  return samples.subarray(start, end)
+}
 
 /** Samples (mono floats) and their rate. `description`: how the speaker speaks; for Stimmdesign's free voice the voice
  * itself. `direction`: a stage direction for just this part ("lacht"). `cancelled` stops between sentences. */
 export async function qwenSamples(text: string, opts: {
   folder: string; style: VoiceStyle; speaker: string; language: string
-  description: string | null; direction: string | null; cancelled: () => boolean
+  description: string | null; direction: string | null; reference?: VoiceReference; cancelled: () => boolean
 }): Promise<{ samples: Float32Array; rate: number }> {
   const voice = voicePrompt(opts.style, opts.speaker, opts.language, opts.description, opts.direction)
   const seedText = opts.style === 'design' && opts.speaker === ownVoiceID ? (opts.description ?? '') : opts.speaker
@@ -159,12 +180,14 @@ export async function qwenSamples(text: string, opts: {
     const out = tempFile('f32')
     try {
       // The same seed for every piece keeps a designed voice from drifting between sentences.
-      const r = await call({ op: 'speak', model: opts.folder, text: piece, voice, language: languageNames[opts.language] ?? 'auto', seed: seed(seedText), out })
+      const r = await call({ op: 'speak', model: opts.folder, text: piece, voice, language: languageNames[opts.language] ?? 'auto',
+        seed: seed(seedText), out, refAudio: opts.reference?.audio, refText: opts.reference?.text })
+      loadedFolders.add(opts.folder)
       rate = Number(r.rate) || rate
       const data = readFileSync(out)
       const samples = new Float32Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength))
       if (parts.length) parts.push(new Float32Array(Math.round(rate / 4)))
-      parts.push(samples)
+      parts.push(opts.reference ? trimReferenceSilence(samples, rate) : samples)
     } finally { rmSync(out, { force: true }) }
   }
   const total = parts.reduce((n, p) => n + p.length, 0)

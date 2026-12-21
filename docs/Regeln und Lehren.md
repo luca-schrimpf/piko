@@ -14,11 +14,13 @@ Zurück: [[Piko]]
 - Nicht übernehmen: Snipping-Tool.
 
 ## Lehren
+- Codex CLI 0.179 lehnt `-c force_login_method="chatgpt"` ab. Beim ChatGPT-Abo prüft Piko die vorhandene Anmeldung, verwendet den OpenAI-Anbieter und entfernt API-Key-Variablen nur aus der Umgebung des Unterprozesses. Fehler über veraltete CLI-Optionen sind getrennt von Anmeldefehlern zu melden.
 - **Vorfall iPhone-Eingang:** Die Electron-App verarbeitete einen echten Auftrag und überschrieb `Ordner.txt`. Jetzt ist `phoneInboxEnabled` standardmäßig aus.
 - Einsprechen schreibt nach `~/Piko/<Agent>/Sprecher`, das nutzt auch die Swift-App: vorher fragen.
 - Qwen3-TTS Stimmdesign baut die Stimme bei jeder Aufnahme neu aus dem Beschreibungstext: Jede Abweichung (Regieanweisung pro Satz, andere Sprechweise pro Part) klingt wie eine andere Person. Der Design-Text bleibt pro Stimme fest.
 - HyperFrames-CLI: `add` kopiert ohne `--no-clipboard` in die Zwischenablage des Nutzers; Bezahl-Teile (style-sampling, reverse-any-video, cloud, templates) und Meldebefehle (events, usage, feedback) nicht nutzen. Nutzungsdaten schaltet `HYPERFRAMES_NO_TELEMETRY=1` ab (setzt `quietHyperframes()`).
 - Lokale Dateien im Fenster immer über `app.fileURL` (gibt `piko-file://…`), nie selbst `file://` bauen: In der Dev-App kommt das Fenster von `http://localhost`, dort blockt Chromium `file://`.
+- Feedback-Render ersetzen die MP4 am selben Pfad. Video-Adressen in `piko-file` brauchen deshalb die Dateiversion, damit Chromium beim Abspielen keine alten und neuen Byte-Bereiche vermischt.
 - Neue Felder in `TikTok-Projekt.json` (`musicTracks`, `musicVolume`, `stockMedia`, `voiceDescription`, `captionStyle`, Part-Feld `finished`) kennt die Swift-App nicht: Speichert sie das Projekt, sind diese Einstellungen weg.
 - Löschen ließ früher die Ordner in `~/Piko` liegen; neue Agenten hießen dann „Animator 2“, „Autor 3“. Jetzt räumt `removal.ts` auf. Ein Ordner löschen löscht auch seine Agenten (anders als Swift, dort bleiben sie). In `~/Piko` liegen auch Ordner der Swift-App (z. B. Piko, Video, Mira, App Entwicklung): nie pauschal aufräumen.
 - Die Bildschirmsteuerung kennt die Dev-App nicht: Test per DevTools-Protokoll (siehe [[Entwicklung]]).

@@ -57,7 +57,14 @@ export function useTick(on = true): number {
 
 export function useFileURL(path: string | null | undefined): string | null {
   const [url, setUrl] = useState<string | null>(null)
-  useEffect(() => { setUrl(null); if (path) void invoke('app.fileURL', path).then(setUrl) }, [path])
+  useEffect(() => {
+    let current = true
+    setUrl(null)
+    if (path) void invoke('app.fileURL', path).then((next) => {
+      if (current) setUrl(next)
+    }).catch(() => undefined)
+    return () => { current = false }
+  }, [path])
   return url
 }
 

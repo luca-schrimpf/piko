@@ -26,6 +26,10 @@ export async function transcribe(audioPath: string, opts: { language?: string; s
 
 /** Any audio file as 16 kHz mono samples (video: subtitle timing). */
 export { decodeAudio } from './listen'
+export { requireLocalVoice } from './local'
+export { supportsVoiceReference } from './library'
+export { confirmVoiceReference, projectVoiceReference } from './reference'
+export { previewVoice } from './preview'
 
 /** Piko's voice models on this computer (built-in ones fit for this OS, plus the user's own), for picking a voice by name. */
 export function localVoiceModels(): { id: string; languages: string[]; voices: { id: string; model: string; voiceID: string; name: string; detail: string }[] }[] {

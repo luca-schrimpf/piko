@@ -1,8 +1,8 @@
 import { join } from 'node:path'
 import { Kokoro } from './kokoro'
-import { KOKORO_MODEL, folderOf, modelById, splitVoice, type Model } from './library'
+import { KOKORO_MODEL, folderOf, modelById, qwenReferenceModel, splitVoice, voiceByStored, type Model } from './library'
 import { PocketTTS, type VoiceState } from './pocket'
-import { emotionalInstruction, qwenSamples, unloadQwen, type VoiceStyle } from './qwen'
+import { emotionalInstruction, qwenSamples, unloadQwen, type VoiceStyle, type VoiceReference } from './qwen'
 import { hasDirections, parts as scriptParts, type Part } from './script'
 import { Supertonic, concat, type SupertonicStyle } from './supertonic'
 
@@ -10,10 +10,19 @@ import { Supertonic, concat, type SupertonicStyle } from './supertonic'
 // Stage directions ([lacht], [Pause 2s]) are acted by Qwen3-TTS (and own models) and left out by the others; pauses
 // become silence everywhere.
 
-type Options = { speed?: number; expressive?: boolean; signal?: AbortSignal; instruction?: string | null }
+type Options = { speed?: number; expressive?: boolean; signal?: AbortSignal; instruction?: string | null; reference?: VoiceReference; exactVoice?: boolean }
 
 /** Models that take a voice description or directions: Qwen3-TTS and own models (LocalVoices.describesVoice). */
 export const describesVoice = (m: Model | undefined): boolean => !!m && (m.kind === 'qwen' || m.kind === 'qwenDesign' || m.kind === 'custom')
+
+export function requireLocalVoice(stored: string): { model: Model; voice: Model['voices'][number]; folder: string } {
+  const voice = voiceByStored(stored)
+  const model = voice && modelById(voice.model)
+  if (!model || !voice) throw new Error(`Die gewählte Piko-Stimme „${stored}“ ist nicht verfügbar.`)
+  const folder = folderOf(model)
+  if (!folder) throw new Error(`${model.name} ist noch nicht geladen. Lade das Modell im Schritt „Stimme“ herunter.`)
+  return { model, voice, folder }
+}
 
 const engines = new Map<string, Promise<Supertonic>>()
 const styles = new Map<string, Promise<SupertonicStyle>>()
@@ -24,9 +33,10 @@ let pocketVoices: { key: string; state: Promise<VoiceState> }[] = []
 let queue: Promise<unknown> = Promise.resolve()
 
 export function unload(modelId: string): void {
-  const m = modelById(modelId)
-  const folder = m && folderOf(m)
-  if (folder && describesVoice(m)) unloadQwen(folder)
+  const model = modelById(modelId)
+  const downloadable = modelId === qwenReferenceModel.id ? qwenReferenceModel : model
+  const folder = downloadable && folderOf(downloadable)
+  if (folder && (downloadable === qwenReferenceModel || describesVoice(model))) void unloadQwen(folder)
   engines.delete(modelId)
   kokoros.delete(modelId)
   pockets.delete(modelId)
@@ -44,9 +54,10 @@ function serial<T>(job: () => Promise<T>): Promise<T> {
 /** Mono samples and their rate. `speed` 1 = normal (Supertonic only); `expressive`: livelier (Pocket TTS, Qwen3-TTS);
  * `instruction`: how to speak, for models that take directions (Qwen3-TTS, "Stimme beschreiben"). */
 export async function samples(text: string, stored: string, language: string, opts: Options = {}): Promise<{ samples: Float32Array; rate: number }> {
-  if (!hasDirections(text)) return render(text, stored, language, opts, null)
+  const selected = requireLocalVoice(opts.exactVoice || opts.reference ? stored : splitVoice(stored).join('/'))
+  if (!hasDirections(text)) return render(text, selected, language, opts, null)
   let merged: Part[] = scriptParts(text)
-  if (!describesVoice(modelById(splitVoice(stored)[0]))) {
+  if (opts.reference || !describesVoice(selected.model)) {
     // Voices that can't act: one take per stretch between pauses, without the directions.
     merged = []
     for (const p of scriptParts(text)) {
@@ -60,7 +71,7 @@ export async function samples(text: string, stored: string, language: string, op
   for (const p of merged) {
     silence += p.pause
     if (!p.text) continue
-    const r = await render(p.text, stored, language, opts, p.direction)
+    const r = await render(p.text, selected, language, opts, p.direction)
     rate = r.rate
     if (out.length || silence > 0) out.push(new Float32Array(Math.round(silence * rate)))
     out.push(r.samples)
@@ -70,16 +81,22 @@ export async function samples(text: string, stored: string, language: string, op
   return { samples: concat(out), rate }
 }
 
-function render(text: string, stored: string, language: string, opts: Options, direction: string | null): Promise<{ samples: Float32Array; rate: number }> {
-  const [modelId, voiceId] = splitVoice(stored)
-  const model = modelById(modelId)
-  if (!model) return Promise.reject(new Error('Unbekanntes Sprachmodell.'))
-  const folder = folderOf(model)
-  if (!folder) return Promise.reject(new Error(`${model.name} ist noch nicht geladen – im Voice-Studio oder in den Einstellungen herunterladen.`))
+function render(text: string, selected: ReturnType<typeof requireLocalVoice>, language: string, opts: Options, direction: string | null): Promise<{ samples: Float32Array; rate: number }> {
+  const { model, voice, folder } = selected
+  const voiceId = voice.voiceID
   const cancelled = (): boolean => opts.signal?.aborted ?? false
   return serial(async () => {
     if (cancelled()) throw new DOMException('abgebrochen', 'AbortError')
+    if (opts.reference) {
+      const base = folderOf(qwenReferenceModel)
+      if (!base) throw new Error('Lade das Qwen-Referenzmodell im TikTok-Schritt „Stimme“ herunter.')
+      await unloadQwen(folder)
+      return qwenSamples(text, { folder: base, style: 'none', speaker: voice.id, language,
+        description: null, direction: null, reference: opts.reference, cancelled })
+    }
     if (describesVoice(model)) {
+      const base = folderOf(qwenReferenceModel)
+      if (base) await unloadQwen(base)
       const given = opts.instruction?.trim() || null
       const style: VoiceStyle = model.kind === 'qwenDesign' || model.custom?.type === 'voice_design' ? 'design'
         : model.kind === 'qwen' || (model.custom?.speakers.length ?? 0) > 0 ? 'speaker' : 'none'

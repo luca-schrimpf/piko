@@ -39,6 +39,8 @@ final class Output: @unchecked Sendable {
 
 actor Engine {
     private var models: [String: SpeechGenerationModel] = [:]
+    // MLX caches conditioning by the audio array's identity. Keep it alive between scenes.
+    private var referenceAudio: (model: String, path: String, samples: MLXArray)?
 
     func load(_ folder: String) async throws -> SpeechGenerationModel {
         if let loaded = models[folder] { return loaded }
@@ -49,6 +51,7 @@ actor Engine {
     }
 
     func unload(_ folder: String) {
+        if referenceAudio?.model == folder { referenceAudio = nil }
         models[folder] = nil
         Memory.clearCache()
     }
@@ -58,7 +61,13 @@ actor Engine {
         let engine = try await load(folder)
         var reference: MLXArray?
         if let path = r.refAudio, !path.isEmpty {
-            reference = try loadAudioArray(from: URL(fileURLWithPath: path), sampleRate: engine.sampleRate).1
+            if let cached = referenceAudio, cached.model == folder, cached.path == path {
+                reference = cached.samples
+            } else {
+                let samples = try loadAudioArray(from: URL(fileURLWithPath: path), sampleRate: engine.sampleRate).1
+                referenceAudio = (folder, path, samples)
+                reference = samples
+            }
         }
         if let seed = r.seed.flatMap(UInt64.init) { MLXRandom.seed(seed) }
         let audio = try await engine.generate(text: text, voice: r.voice, refAudio: reference,

@@ -72,7 +72,7 @@ function ProjectScreen({ agentId, folderId, color }: { agentId: string; folderId
   const setup = !project.setupComplete || (pane.editing && !pipeline.running)
   const chat = !setup && pane.mode === 'chat'
   const subtitleBase = setup ? (project.setupComplete ? 'Projekt-Einstellungen' : `„${project.name}“ einrichten`) : chat ? 'Regie-Chat' : part
-    ? `Part ${part.number} · ${stageLabel[part.stage]}` : last ? 'Alle Videos' : 'Projektübersicht'
+    ? `Video ${part.number} · ${stageLabel[part.stage]}` : last ? 'Alle Videos' : 'Projektübersicht'
 
   const projectAgentIds = Array.from(new Set([
     agentId,
@@ -93,7 +93,7 @@ function ProjectScreen({ agentId, folderId, color }: { agentId: string; folderId
   </div>)
 
   const waiting = pending.length > 0
-  const subtitle = waiting && !setup ? `${part ? `Part ${part.number} · ` : ''}Wartet auf deine Entscheidung` : subtitleBase
+  const subtitle = waiting && !setup ? `${part ? `Video ${part.number} · ` : ''}Wartet auf deine Entscheidung` : subtitleBase
 
   return <section className="panel grow col tiktok-pane">
     <PaneHeader title={project.name} subtitle={subtitle} orb={<Orb color={color} size={36} mood={pending.length > 0 ? 'waiting' : pipeline.running ? 'working' : 'idle'} />}>
@@ -165,7 +165,7 @@ function FirstPart({ project, folderId, agentId, pipeline, busy, run, waiting }:
         ['Extras', [project.musicTracks.length ? `Musik (${project.musicTracks.length})` : '', project.stockMedia ? 'Stock-Clips' : ''].filter(Boolean).join(' · ') || '–']
       ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
-    <h2>Der erste Part</h2>
+    <h2>Das erste Video</h2>
     {pipeline.running ? <Working state={pipeline} waiting={waiting} label="Piko denkt sich Anfänge aus" cancel={() => void run(() => invoke('video.tiktok.cancel', folderId))} />
       : <fieldset disabled={busy} className="col tiktok-fields">
         <div className="row tiktok-wrap">
@@ -174,7 +174,7 @@ function FirstPart({ project, folderId, agentId, pipeline, busy, run, waiting }:
           <ChoiceCard icon="pencil" title="Ich gebe den Anfang vor" detail="Deine Idee geht direkt ins Skript"
             selected={mode === 'own'} onClick={() => setMode('own')} />
         </div>
-        {mode === 'own' && <TextArea label={project.scriptMode === 'own' ? 'Dein Skript oder deine Idee' : 'Was passiert im ersten Part?'}
+        {mode === 'own' && <TextArea label={project.scriptMode === 'own' ? 'Dein Skript oder deine Idee' : 'Was passiert im ersten Video?'}
           rows={4} value={idea} onChange={(e) => setIdea(e.target.value)} />}
         {mode === 'own' && <RefineBox kind="idea" project={project} text={idea} partNumber={1} onApply={setIdea} />}
         <AntialgorithmToggle on={project.antialgorithm} onChange={(antialgorithm) => void run(
@@ -185,7 +185,7 @@ function FirstPart({ project, folderId, agentId, pipeline, busy, run, waiting }:
         <div className="row tiktok-wrap">
           <Button kind={project.beginnings.length && mode === 'piko' ? 'default' : 'primary'}
             disabled={mode === 'own' && !idea.trim()} onClick={start}>
-            {mode === 'own' ? 'Ersten Part erstellen lassen' : project.beginnings.length ? 'Neue Vorschläge' : 'Drei Anfänge vorschlagen lassen'}
+            {mode === 'own' ? 'Erstes Video erstellen lassen' : project.beginnings.length ? 'Neue Vorschläge' : 'Drei Anfänge vorschlagen lassen'}
           </Button>
           {mode === 'piko' && project.beginnings.length > 0 && <Button kind="primary" disabled={!project.beginnings.includes(chosen)}
             onClick={() => void run(() => invoke('video.tiktok.startFirstPart', agentId, chosen))}>Mit diesem Anfang starten</Button>}
@@ -215,7 +215,7 @@ function PartDetail({ part, current, ...props }: ProjectProps & { part: TikTokPa
   useEffect(() => { setFeedback(null) }, [part.stage])
 
   if (isWork(part)) return <>
-    <h2>Part {part.number}</h2>
+    <h2>Video {part.number}</h2>
     {part.idea && <p className="secondary">{part.idea}</p>}
     {pipeline.running && current ? <Working state={pipeline} waiting={props.waiting} label={stageLabel[part.stage]}
       cancel={() => void run(() => invoke('video.tiktok.cancel', folderId))} /> : <div className="col card tiktok-card">
@@ -233,10 +233,9 @@ function PartDetail({ part, current, ...props }: ProjectProps & { part: TikTokPa
   const review = current && !pipeline.running && (part.stage === 'script' || part.stage === 'voice')
   const canApprove = part.stage === 'script' ? !!files.script.trim() : files.recordings.length > 0
   return <>
-    <h2>{script.title || `Part ${part.number}`}</h2>
+    <h2>{script.title || `Video ${part.number}`}</h2>
     <div className="row tiktok-wrap"><Chip>{formatLabel(project.format)}</Chip><Chip>{part.stage === 'done' && !part.finished ? 'Feedback offen' : stageLabel[part.stage]}</Chip></div>
     {part.stage === 'script' && <>
-      {script.voiceStyle && <p className="secondary">{script.voiceStyle}</p>}
       {script.scenes.length > 1 && <ArcCheck first={script.scenes[0].narration} last={script.scenes[script.scenes.length - 1].narration} />}
       {script.scenes.map((scene) => <article className="card col tiktok-card" key={scene.number}>
         <strong>{scene.number}. {scene.title}</strong>
@@ -385,44 +384,66 @@ function FeedbackPanel({ part, latest, busy, agentId, folderId, run }: {
   </aside>
 }
 
-function Gallery({ project, folderId, agentId, pipeline, busy, run }: ProjectProps): React.JSX.Element {
+function Gallery({ project, folderId, agentId, pipeline, busy, run, waiting }: ProjectProps): React.JSX.Element {
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState<number | null>(null)
   const [kind, setKind] = useState<PartKind>('sequel')
   const [idea, setIdea] = useState('')
+  const [chosen, setChosen] = useState('')
   const last = project.parts.at(-1)
   const number = Math.max(0, ...project.parts.map((part) => part.number)) + 1
   const canAdd = !pipeline.running && last?.stage === 'done'
+  const suggest = (): void => {
+    setChosen('')
+    void run(() => invoke('video.tiktok.suggestBeginnings', agentId))
+  }
+  const chooseKind = (next: PartKind): void => {
+    setKind(next)
+    if (next === 'fresh' && !project.beginnings.length && !pipeline.beginningsProblem) suggest()
+  }
+  const selectedIdea = kind === 'fresh' ? chosen : idea.trim()
+  const canStart = canAdd && (kind === 'sequel' || (kind === 'fresh' ? project.beginnings.includes(chosen) : !!selectedIdea))
   return <>
     <h2>Alle Videos</h2>
     <div className="tiktok-grid">
       {project.parts.map((part) => <PartTile key={part.number} part={part} folderId={folderId} project={project} busy={busy || pipeline.running}
         onOpen={() => openPart(agentId, part.number)} onDelete={() => setDeleting(part.number)} />)}
-      {canAdd && <button className="card tiktok-tile tiktok-next" disabled={busy} onClick={() => { setKind('sequel'); setIdea(''); setAdding(true) }}>
-        <Icon name="plus" size={26} /> Part {number} erstellen
+      {canAdd && <button className="card tiktok-tile tiktok-next" disabled={busy} onClick={() => { setKind('sequel'); setIdea(''); setChosen(''); setAdding(true) }}>
+        <Icon name="plus" size={26} /> Neues Video erstellen
       </button>}
     </div>
-    {deleting !== null && <Confirm title={`Part ${deleting} löschen?`}
-      message="Video, Skript und Aufnahmen dieses Parts kommen in den Papierkorb. Dein Feedback in der Wissensbasis bleibt."
+    {deleting !== null && <Confirm title={`Video ${deleting} löschen?`}
+      message="Video, Skript und Aufnahmen kommen in den Papierkorb. Dein Feedback in der Wissensbasis bleibt."
       action="In den Papierkorb" onClose={() => setDeleting(null)}
       onConfirm={() => void run(() => invoke('video.tiktok.deletePart', folderId, deleting))} />}
-    {adding && <Modal onClose={() => { if (!busy) setAdding(false) }}>
+    {adding && <Modal onClose={() => { if (!busy && !pipeline.running) setAdding(false) }}>
       <div className="col tiktok-content">
-        <h2>Part {number} erstellen</h2>
-        <fieldset className="col tiktok-fields" disabled={busy}>
-          <Segmented value={kind} options={ [['sequel', 'Fortsetzung'], ['fresh', 'Neue Idee von Piko'], ['own', 'Eigene Idee']] } onChange={setKind} />
+        <h2>Neues Video erstellen</h2>
+        {kind === 'fresh' && pipeline.running && <Working state={pipeline} waiting={waiting}
+          label="Piko sammelt drei Video-Ideen" cancel={() => void run(() => invoke('video.tiktok.cancel', folderId))} />}
+        <fieldset className="col tiktok-fields" disabled={busy || pipeline.running}>
+          <Segmented value={kind} options={ [['sequel', 'Fortsetzung'], ['fresh', 'Neue Video-Idee von Piko'], ['own', 'Eigene Idee']] } onChange={chooseKind} />
           {kind === 'own' && <TextArea label="Was soll passieren?" rows={4} value={idea} onChange={(e) => setIdea(e.target.value)} />}
           {kind === 'own' && <RefineBox kind="idea" project={project} text={idea} partNumber={number} onApply={setIdea} />}
           <AntialgorithmToggle on={project.antialgorithm} onChange={(antialgorithm) => void run(
             () => invoke('video.tiktok.save', folderId, { ...project, antialgorithm }))} />
+          {kind === 'fresh' && <>
+            {pipeline.beginningsProblem && <p role="alert">{pipeline.beginningsProblem}</p>}
+            {project.beginnings.map((proposal, index) => {
+              const split = proposal.match(/^(.+?)\s+[–—-]\s+(.+)$/)
+              return <ChoiceCard key={proposal} icon="sparkles" title={split?.[1] ?? `Idee ${index + 1}`}
+                detail={split?.[2] ?? proposal} selected={chosen === proposal} onClick={() => setChosen(proposal)} />
+            })}
+            <Button icon="refresh-cw" onClick={suggest}>{project.beginnings.length ? 'Drei andere Ideen' : 'Drei Ideen vorschlagen lassen'}</Button>
+          </>}
           <div className="row">
             <Button onClick={() => setAdding(false)}>Abbrechen</Button>
-            <Button kind="primary" disabled={!canAdd || (kind === 'own' && !idea.trim())} onClick={() => void run(async () => {
-              const next = await invoke('video.tiktok.startNextPart', agentId, kind, idea.trim())
-              if (next === null) throw new Error('Der nächste Part kann gerade nicht gestartet werden.')
+            <Button kind="primary" disabled={!canStart} onClick={() => void run(async () => {
+              const next = await invoke('video.tiktok.startNextPart', agentId, kind, selectedIdea)
+              if (next === null) throw new Error('Das neue Video kann gerade nicht gestartet werden.')
               setAdding(false)
               openPart(agentId, next)
-            })}>Part erstellen lassen</Button>
+            })}>Video erstellen lassen</Button>
           </div>
         </fieldset>
       </div>
@@ -444,18 +465,18 @@ function PartTile({ part, folderId, project, busy, onOpen, onDelete }: {
     { label: 'Im Finder zeigen', icon: 'folder', onClick: () => void invoke('app.revealPath', (done ? files?.video : null) ?? files?.partDir ?? '') },
     { label: 'Auf TikTok hochladen · bald', icon: 'upload', disabled: true },
     { separator: true },
-    { label: done ? 'Video löschen …' : 'Part löschen …', icon: 'trash-2', danger: true, disabled: busy, onClick: onDelete }
+    { label: 'Video löschen …', icon: 'trash-2', danger: true, disabled: busy, onClick: onDelete }
   ])
   return <div className={`card tiktok-tile ${project.format === '9:16' ? 'portrait' : ''}`}>
-    <button className="tiktok-tile-open" onClick={onOpen} aria-label={`Part ${part.number} öffnen`}>
+    <button className="tiktok-tile-open" onClick={onOpen} aria-label={`Video ${part.number} öffnen`}>
       <div className="tiktok-tile-image">
         {thumbnail ? <img src={thumbnail} alt="" /> : <Icon name={done ? 'film' : 'clapperboard'} size={28} />}
         {done && <span className="tiktok-tile-play"><Icon name="play" size={18} /></span>}
         <span className={`tiktok-tile-status ${done ? (part.finished ? 'ready' : 'open') : 'work'}`}>{status}</span>
       </div>
       <div className="col tiktok-tile-label">
-        <span className="muted" style={{ fontSize: 11 }}>Part {part.number}</span>
-        <strong className="tiktok-twolines">{title || part.idea || `Part ${part.number}`}</strong>
+        <span className="muted" style={{ fontSize: 11 }}>Video {part.number}</span>
+        <strong className="tiktok-twolines">{title || part.idea || `Video ${part.number}`}</strong>
       </div>
     </button>
     <button className="tiktok-tile-more" aria-label="Optionen" title="Optionen" onClick={(e) => options(e.currentTarget)}><Icon name="ellipsis" size={16} /></button>

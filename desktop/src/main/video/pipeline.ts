@@ -1,27 +1,27 @@
 import { app, shell } from 'electron'
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import extract from 'extract-zip'
 import { newAgent, type Agent, type AgentFolder } from '@shared/models'
 import {
   type PartFiles, type PartKind, type PipelineState, type Script, type TikTokPart, type TikTokProject,
-  ANTIALGORITHM_ID, ANTIALGORITHM_REPO, STOCK_FOLDER, STYLE_SOURCES, TIKTOK_REFERENCES, WORK_FOLDER, findLocalVoice, findStyle, formatLabel,
+  ANTIALGORITHM_ID, ANTIALGORITHM_REPO, STOCK_FOLDER, STYLE_SOURCES, TIKTOK_REFERENCES, WORK_FOLDER, findStyle, formatLabel,
   CAPTION_STYLES, CAPTION_WORDS_FILE, FEEDBACK_FILE, isAbo, formatSeconds, isOwnVoice, isWork, lengthText as lengthTextOf, maxSeconds, parseBeginnings, parseScript, partFolderName, projectSummary, providerOf,
-  spokenCharacters, styleText, voiceText
+  spokenCharacters, styleText
 } from '@shared/api/video'
 import { agents, settings } from '../db'
 import { broadcast } from '../ipc'
 import { runPrompt } from '../runtime/service'
+import { projectVoiceReference, requireLocalVoice, supportsVoiceReference, synthesize } from '../voice/service'
 import { folderRoot, mtime } from './paths'
-import { duration, mixMusic } from './ffmpeg'
+import { duration, mixMusic, muxNarration } from './ffmpeg'
 import { writeSubtitles } from './subtitles'
 import { fetchHyperframesSkills } from './hyperframes'
 import { fetchStock, hasStockKey, type StockItem } from './stock'
 import { freeColor, helperSetup, languageOf, leadFolder, leadPrompt, nextSort, projectFor, randomFace, saveProject, storyModelFor, updateProject, videoModelFor } from './tiktok'
 
-// TikTokPipeline.swift: one part of a TikTok project. Regie hands the work to three helpers in the project folder and
-// stops for the user's OK in between: Autor (script) → Sprecher (voice, one file per scene) → Animator (video in code).
+// One part of a TikTok project: Autor (script) → local recording (one file per scene) → Animator (video in code).
 // Everything lands in the project folder under Parts/Part NN/.
 
 interface Run { controller: AbortController; startedAt: string }
@@ -88,11 +88,10 @@ function launch(folder: AgentFolder, work: (signal: AbortSignal) => Promise<void
 
 // MARK: Helpers
 
-type Role = 'story' | 'voice' | 'video'
-const ROLE_NAME: Record<Role, string> = { story: 'Autor', voice: 'Sprecher', video: 'Animator' }
+type Role = 'story' | 'video'
+const ROLE_NAME: Record<Role, string> = { story: 'Autor', video: 'Animator' }
 const ROLE_TEXT: Record<Role, string> = {
   story: 'Schreibt die Skripte des TikTok-Projekts',
-  voice: 'Spricht die Skripte des TikTok-Projekts ein',
   video: 'Baut die Videos des TikTok-Projekts im Code'
 }
 export const roleName = (r: Role): string => ROLE_NAME[r]
@@ -101,11 +100,6 @@ function briefing(role: Role, project: TikTokProject, folder: AgentFolder): stri
   if (role === 'story') {
     return `Du bist der Autor des TikTok-Projekts „${project.name}“. Du schreibst die Skripte der Serie: jedes Video als Szenen, ` +
       'mit allem, was im Bild passiert, und dem Sprechertext für Pikos KI-Stimme. Regie gibt dir die Aufträge.\n\n' + projectSummary(project)
-  }
-  if (role === 'voice') {
-    return `Du bist der Sprecher des TikTok-Projekts „${project.name}“. Du nimmst die Sprechertexte der Skripte mit make_voiceover ` +
-      `und Pikos Stimme ${voiceText(project)} auf, eine Datei pro Szene. Den Text übernimmst du Wort für Wort, mit den ` +
-      'Regieanweisungen in eckigen Klammern; du änderst nichts daran.'
   }
   return `Du bist der Animator des TikTok-Projekts „${project.name}“. ${helperSetup(project, folder, 'video').note}\n\n` + projectSummary(project)
 }
@@ -117,7 +111,6 @@ function helper(role: Role, project: TikTokProject, folder: AgentFolder): Agent 
   const base = known ?? newAgent({ name: ROLE_NAME[role], role: ROLE_TEXT[role], colorHex: freeColor(), modelID: model, sortIndex: nextSort(), face: randomFace(), folderId: folder.id })
   const patch: Partial<Agent> = { modelID: model, systemPrompt: briefing(role, project, folder) }
   if (role === 'story') patch.webSearch = isAbo(model)
-  if (role === 'voice') { patch.allowVoiceovers = true; if (project.voice) patch.voiceID = `local:${project.voice}` }
   if (role === 'video') { patch.projectPath = folderRoot(folder); patch.browserTesting = false; patch.allowWrites = true }
   const agent = agents.put({ ...base, ...patch })
   if (project.helpers[role] !== agent.id) {
@@ -291,15 +284,19 @@ const ARC_RULES = `Aufbau – Anfang und Schluss entscheiden, ob das Video funkt
 - Die letzte Szene heißt „Schluss“: Sie löst ein, was der Hook versprochen hat, und endet mit dem stärksten Satz des Videos – einer Pointe, einem Twist oder einem Rückbezug auf den ersten Satz, so dass das Video beim Neustart nahtlos weiterläuft. Keine Zusammenfassung, kein „Das war's“, kein „Folgt mir für mehr“. Wenn es zur Serie passt, darf ein halber Satz Neugier auf den nächsten Part wecken.
 - Prüf dich vor dem Antworten: Würde ich nach dem ersten Satz weiterwischen? Ist der letzte Satz der stärkste? Wenn nicht, schreib beide neu.`
 
-function beginningsTask(p: TikTokProject): string {
-  return `Schlag drei verschiedene Anfänge für Part 1 der Serie „${p.name}“ vor.
+function beginningsTask(p: TikTokProject, covered: string[]): string {
+  const past = covered.length ? '\nBereits behandelte Themen:\n' + covered.map((idea) => '- ' + idea).join('\n') + '\n' : ''
+  const previous = p.beginnings.length ? '\nDiese Vorschläge wurden schon gezeigt. Wähle andere Themen und Fakten:\n' +
+    p.beginnings.map((idea) => '- ' + idea).join('\n') + '\n' : ''
+  return `Schlag drei verschiedene Ideen für ${p.parts.length ? 'ein neues, eigenständiges Video' : 'das erste Video'} der Serie „${p.name}“ vor.
 
 - Thema des Accounts: ${p.topic}
 - Sprache der Videos: ${languageOf(p).language}; deine Vorschläge schreibst du auf Deutsch.
 - Stil: ${styleText(p)}; Länge ${lengthTextOf(p)}.
-- Jeder Anfang ist eine eigene Idee für das erste Video, mit einem Hook, bei dem niemand weiterwischt. Die drei sollen sich deutlich unterscheiden.
+- Jede Idee ist ein eigenes Videothema mit einem starken Hook. Wähle drei deutlich verschiedene Themen.
 - Jede Idee hat einen Kern aus zwei bis drei konkreten Fakten oder Handlungsschritten (eine Zahl, eine Ursache, ein Beispiel), die zusammen ${formatSeconds(targetSeconds(p))} Sprechtext füllen – nicht bloß einen Bildgag oder einen Mitmach-Trick. Nenn die Fakten in der Beschreibung.
-- Jede Idee hat schon ihren ersten Satz (den Hook, ohne Begrüßung) und ihren Schluss (Pointe, Twist oder Rückbezug zum Hook) – ein Anfang ohne gutes Ende ist kein guter Anfang.
+- Jede Idee hat schon ihren ersten Satz (den Hook, ohne Begrüßung) und ihren Schluss (Pointe, Twist oder Rückbezug zum Hook).
+${past}${previous}
 
 Antworte nur mit drei Zeilen in genau diesem Format, ohne Einleitung:
 1. <kurzer Titel> – <ein bis drei Sätze: der Hook, die zwei bis drei Fakten, der Schluss>
@@ -326,7 +323,7 @@ ${ARC_RULES}
 
 Sprechertext für Pikos KI-Stimme:
 - So schreiben, wie es gesprochen wird: Zahlen und Abkürzungen ausgeschrieben, keine Markdown-Zeichen, keine Emojis.
-- Gefühle und Pausen als Regieanweisungen in eckigen Klammern direkt vor den Satz, für den sie gelten: [lacht], [kichert], [flüstert], [seufzt], [aufgeregt], [traurig], [ironisch], [nachdenklich], [ernst], [staunend]; Pausen als [kurze Pause], [Pause], [lange Pause] oder [Pause 2s]. Die Stimme spielt sie, liest sie aber nicht vor.
+- Stimmung und Tempo ergeben sich aus der gewählten Projektstimme und deiner Wortwahl. Setz Pausen sparsam in eckige Klammern: [kurze Pause], [Pause], [lange Pause] oder [Pause 2s].
 - Ton und Anweisungen passen zum Thema und zum Stil: Bei Wissen und Fakten ruhig, klar und neugierig wie ein guter Lehrer, kaum Lachen, Pausen vor überraschenden Fakten; bei Comedy oder Storytime lebendig, mit Lachen und Timing; bei Mystery und Grusel leise, mit Flüstern und langen Pausen. Sparsam: etwa eine Anweisung alle zwei, drei Sätze, dort, wo sie wirkt.
 
 Bild: Beschreib knapp, was zu sehen ist – Figuren, Ort, Bewegung, Texteinblendungen –, so dass ein Animator es ohne Rückfrage bauen kann; das Bild dient dem gesagten Fakt. Der Untertitel ist später genau der Sprechertext ohne die Klammern.
@@ -335,7 +332,6 @@ Antworte nur mit dem Skript in genau diesem Format, ohne Einleitung und ohne Cod
 
 # Part ${part.number}: <Titel>
 
-Sprechstil: <ein Satz, wie die Stimme klingen soll, z. B. „ruhig und klar wie ein Lehrer, neugierig“>
 Gesamtlänge: ca. <Sekunden> s
 
 ## Szene 1: Hook (ca. <Sekunden> s)
@@ -364,34 +360,39 @@ function shortenTask(script: string, characters: number, limit: number, p: TikTo
 const revisionTask = (previous: string, feedback: string): string =>
   `Überarbeite das Skript nach diesem Wunsch des Nutzers: ${feedback}\n\nHalte dich an dieselben Regeln wie beim ersten Mal – vor allem: Szene 1 ist der Hook, die letzte Szene der Schluss mit dem stärksten Satz – und antworte wieder nur mit dem kompletten Skript im selben Format.\n\nBisheriges Skript:\n\n${previous}`
 
-const ownVoice = (p: TikTokProject): string => (isOwnVoice(p.voice) ? p.voiceDescription.trim().replace(/[.\s]+$/, '') : '')
-
-/** The style for make_voiceover: for the free design voice its description comes first, so it sounds the same in every part. */
-function styleFor(p: TikTokProject, script: Script): string {
-  if (designVoice(p)) return ownVoice(p)
-  return script.voiceStyle || `passend zum Thema ${p.topic}, natürlich erzählt`
-}
-
-/** Stimmdesign voices are made from their description on every take: any other wording sounds like another person. */
-const designVoice = (p: TikTokProject): boolean => p.voice.startsWith('qwen3-tts-design/') || isOwnVoice(p.voice)
-
-function voiceTask(part: TikTokPart, p: TikTokProject, script: Script): string {
-  const voice = findLocalVoice(p.voice)
-  const folderText = `gemeinsam/Parts/${partFolderName(part)}/Stimme`
-  let text = `Nimm den Sprechertext von Part ${part.number} auf. Ruf make_voiceover einmal auf, mit:
-- engine: local
-- voice: ${voice?.voice.name ?? ''}
-- language: ${languageOf(p).code}
-- style: ${styleFor(p, script) || '(leer lassen)'}
-- emotional: true
-- folder: ${folderText}
-- segments: genau diese Abschnitte, Text Wort für Wort samt Regieanweisungen:`
-  for (const scene of script.scenes) text += `\n  • name „Szene ${scene.number}“: ${scene.narration}`
-  if (designVoice(p)) {
-    text += '\n\nWichtig: Diese Stimme entsteht bei jeder Aufnahme neu aus style. Übernimm style Wort für Wort (oder lass es leer, wenn es leer ist) und häng nichts an – sonst klingt sie wie eine andere Person.'
-    if (part.feedback) text += ` Der Nutzer wünscht sich diesmal: ${part.feedback}. Das geht nur über den Text selbst (Satzzeichen, Pausen-Anweisungen); style bleibt.`
-  } else if (part.feedback) text += `\n\nDer Nutzer wünscht sich diesmal: ${part.feedback}. Pass dafür style an; den Text änderst du nicht.`
-  return text + '\n\nAntworte danach kurz mit den Dateien und ihren Längen.'
+async function recordScenes(part: TikTokPart, p: TikTokProject, script: Script, folder: AgentFolder, signal: AbortSignal): Promise<void> {
+  const { model } = requireLocalVoice(p.voice)
+  const code = languageOf(p).code
+  const language = model.languages.includes(code) ? code : model.languages[0]
+  const reference = projectVoiceReference(folderRoot(folder), p.voice, code, p.voiceDescription)
+  if (supportsVoiceReference(model) && !reference) {
+    throw new Error('Bestätige die Qwen-Hörprobe in den Projekteinstellungen unter „Stimme“.')
+  }
+  if (!script.scenes.length || script.scenes.some((scene) => !scene.narration.trim())) {
+    throw new Error('Das Skript braucht für jede Szene einen Sprechertext.')
+  }
+  const dir = voiceDir(part, folder)
+  const take = mkdtempSync(join(partDir(part, folder), '.Stimme-'))
+  const previous = join(take, 'vorher')
+  const next = join(take, 'neu')
+  try {
+    mkdirSync(next)
+    for (const [i, scene] of script.scenes.entries()) {
+      if (signal.aborted) throw new Cancelled()
+      setStep(folder.id, `Spricht Szene ${i + 1} von ${script.scenes.length} ein`)
+      const outPath = join(next, `${String(i + 1).padStart(2, '0')} Szene ${scene.number}.wav`)
+      await synthesize(scene.narration, `local:${p.voice}`, { language, signal, outPath, exactVoice: true,
+        style: isOwnVoice(p.voice) ? p.voiceDescription.trim() : undefined, reference: reference ?? undefined })
+    }
+    if (signal.aborted) throw new Cancelled()
+    // Keep the previous take available until every new scene has succeeded.
+    if (existsSync(dir)) renameSync(dir, previous)
+    try { renameSync(next, dir) }
+    catch (e) {
+      if (existsSync(previous)) renameSync(previous, dir)
+      throw e
+    }
+  } finally { rmSync(take, { recursive: true, force: true }); setStep(folder.id, null) }
 }
 
 interface Extras { subtitles: boolean; stock: StockItem[]; hyperframes: string | null }
@@ -403,6 +404,7 @@ function improveTask(part: TikTokPart, p: TikTokProject, extras: Extras): string
 ${part.feedback}
 
 - Setz genau diese Punkte um und lass alles andere, wie es ist. Stimme, Skript und Szenenlängen bleiben gleich.
+- Piko fügt die Sprecheraufnahmen selbst zum gerenderten Bild hinzu. Geräusche exportierst du separat als ${dir}/${WORK_FOLDER}/Geräusche.wav (ab Videostart, ohne Stimme und Musik).
 - Arbeite mit deinen Projektdateien in ${dir}/${WORK_FOLDER}/ weiter, nicht mit dem fertigen MP4: Darin steckt schon die Hintergrundmusik, die Piko danach wieder selbst untermischt.${p.captionStyle && p.captionStyle !== 'none' ? ` Betrifft ein Punkt nur die Untertitel, reicht der Untertitel-Durchgang (${dir}/${WORK_FOLDER}/Untertitel-Projekt/).` : ''}
 - ${p.format === '9:16' ? 'Die Sicherheitszone für TikTok gilt weiter. ' : ''}${extras.hyperframes ? 'Bei HyperFrames vor dem Rendern wieder check --json und jeden Fehler beheben.' : ''}
 - Am Ende ersetzt du ${dir}/Video/${partFolderName(part)}.mp4 durch die neue Fassung (in Video/ liegt nur dieses MP4).
@@ -425,7 +427,7 @@ function captionRule(p: TikTokProject, dir: string, extras: Extras): string {
   }
   return `Untertitel im Stil „${style?.name ?? p.captionStyle}“ (HyperFrames-Baustein ${p.captionStyle}), in einem eigenen Durchgang nach dem Bauen – so passen sie zu jedem Stil:
   1. Bau das Video ohne Untertitel (auch wenn dein Stil welche vorsieht; Texteinblendungen aus dem Skript bleiben) und leg es als ${dir}/${WORK_FOLDER}/Ohne Untertitel.mp4 ab.
-  2. Leg in ${dir}/${WORK_FOLDER}/Untertitel-Projekt/ ein HyperFrames-Projekt an (init mit --non-interactive), Größe und fps wie das Video. Die Wurzel spielt Ohne Untertitel.mp4 über die ganze Länge als <video data-has-audio="true"> (der Ton kommt von dort, keine eigene Tonspur) und die Untertitel darüber.
+  2. Leg in ${dir}/${WORK_FOLDER}/Untertitel-Projekt/ ein HyperFrames-Projekt an (init mit --non-interactive), Größe und fps wie das Video. Die Wurzel spielt Ohne Untertitel.mp4 über die ganze Länge und die Untertitel darüber. Piko fügt den Ton danach hinzu.
   3. \`add ${p.captionStyle} --no-clipboard --json\` und bau die Untertitel nach ${extras.hyperframes}/hyperframes/references/captions.md: Wörter und Zeiten aus ${words} – nichts schätzen, nicht neu transkribieren. Gruppen von 3 bis 5 Wörtern, Umbruch an Satzenden und Pausen ab 0,15 s, immer nur eine Gruppe sichtbar, Schrift mit fitTextFontSize anpassen.
   4. \`check --json\`${p.format === '9:16' ? ' --safe-zone tiktok' : ''}, Fehler beheben, mit \`snapshot\` ein paar Stellen ansehen, dann lokal rendern (\`render -o …\`) als fertige Datei.`
 }
@@ -474,12 +476,11 @@ function videoTask(part: TikTokPart, p: TikTokProject, recs: { name: string; sec
     p.format === '9:16' ? SAFE_ZONE_RULE : ''
   ].filter(Boolean).join('\n')
   text += `Regeln:
-- Jede Szene dauert genau so lange wie ihre Aufnahme; die Aufnahmen hintereinander ergeben die Tonspur.
+- Jede Szene dauert genau so lange wie ihre Aufnahme. Piko setzt beim Export diese Aufnahmen in Reihenfolge unter das gerenderte Bild.
 - Anfang: Schon das allererste Bild zeigt Inhalt und Bewegung – kein Logo, kein Titelbild, kein Schwarzbild, kein langsames Einblenden. Die erste Szene ist der Hook und muss sofort packen.
 - Schluss: Nach dem letzten Wort bleibt das Schlussbild noch etwa eine Sekunde stehen (leise ausklingen, kein harter Schnitt mitten in einer Bewegung). Wenn es zum Skript passt, ähnelt das letzte Bild dem ersten, damit das Video beim Neustart nahtlos loopt.
 ${textRules}
-- Format ${formatLabel(p.format)}, ${size}, 30 fps, H.264 mit AAC-Ton.
-- Keine Hintergrundmusik einbauen${p.musicTracks.length ? ' – die mischt Piko danach selbst unter' : ''}; Geräusche, die der Skill vorsieht, sind in Ordnung.
+- Format ${formatLabel(p.format)}, ${size}, 30 fps, H.264. Rendere das Bild ohne Ton. Geräusche exportierst du separat als ${dir}/${WORK_FOLDER}/Geräusche.wav (ab Videostart, ohne Stimme und Musik).
 - Fertige Datei: ${dir}/Video/${partFolderName(part)}.mp4. In Video/ liegt nur dieses MP4; alle Arbeitsdateien (Code, Zwischenbilder, Ton-Spuren, Python- oder Node-Umgebungen) gehören nach ${dir}/${WORK_FOLDER}/.
 - Arbeite selbstständig, bis das MP4 fertig ist. Fehlt ein Werkzeug (z. B. Node oder ffmpeg), sag kurz, was du installierst.
 - Piko läuft auf ${process.platform === 'win32' ? 'Windows (PowerShell, Pfade mit \\)' : process.platform === 'darwin' ? 'macOS' : 'Linux'}.
@@ -497,6 +498,9 @@ Antworte am Ende kurz mit dem Pfad des Videos und was du gebaut hast.`
 
 /** What the author is to write about: the user's idea, or the earlier parts to continue or to differ from. */
 function brief(part: TikTokPart, p: TikTokProject, folder: AgentFolder): string {
+  if (part.kind === 'fresh' && part.idea) {
+    return `Was passieren soll (ausgewählte Video-Idee): ${part.idea}\nDas Video soll für sich allein verständlich sein.`
+  }
   const earlier = p.parts.filter((x) => x.number < part.number && x.stage === 'done')
   switch (part.kind ?? 'own') {
     case 'own': return `Was passieren soll (Vorgabe des Nutzers): ${part.idea}`
@@ -527,7 +531,7 @@ const ANTI_STORY = '\n\nWeg vom Durchschnitt: Lade zuerst mit use_skill den Skil
   'Wendung und Bilder jeweils die naheliegendste Idee, die fast jedes Video nehmen würde, und geh bewusst davon weg – ' +
   'mit einem Grund aus diesem Projekt, nicht bloß um anders zu sein. Was passieren soll, bleibt der Kern. Ungewöhnlich ' +
   'wird der Winkel oder der Fakt, nie auf Kosten von Wortzahl und Informationsgehalt. Deine Überlegungen gehören nicht ins Skript.'
-const ANTI_BEGINNINGS = '\n\nWeg vom Durchschnitt: Lade zuerst mit use_skill den Skill „antialgorithm“. Nenn dir die drei Anfänge, die fast ' +
+const ANTI_BEGINNINGS = '\n\nWeg vom Durchschnitt: Lade zuerst mit use_skill den Skill „antialgorithm“. Nenn dir die drei Ideen, die fast ' +
   'jeder Account zu diesem Thema nehmen würde, und schlag andere vor – mit einem Grund aus diesem Projekt. ' +
   'Ungewöhnlich wird der Fakt oder der Winkel, der Wissenskern bleibt so dicht wie gefordert.'
 
@@ -547,20 +551,40 @@ async function withAntialgorithm(author: Agent, on: boolean, folderId: string, s
 
 // MARK: Beginnings
 
-/** „Piko macht den Anfang“: the author suggests three beginnings for part 1; the user picks one. */
+const ideaTitle = (idea: string): string => idea.split(/\s+[–—-]\s+/, 1)[0].toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+
+/** Suggests three ideas for the next video. The previous set stays available until a full replacement arrives. */
 export function suggestBeginnings(leadId: string): void {
   const { lead, folder } = leadFolder(leadId)
   if (runs.has(folder.id)) return
+  const project = projectFor(folder)
+  const last = project.parts.at(-1)
+  if (last && last.stage !== 'done') throw new Error('Das aktuelle Video ist noch nicht fertig.')
   beginningsProblems.delete(folder.id)
   launch(folder, async (signal) => {
-    const project = updateProject(folder, (p) => { p.beginnings = [] })
     const author = helper('story', project, folder)
-    let task = beginningsTask(project)
+    const covered = project.parts.map((part) => {
+      const title = parseScript(readScript(part, folder)).title
+      return [...new Set([title, part.idea].filter(Boolean))].join(' – ')
+    }).filter(Boolean)
+    let task = beginningsTask(project, covered) + lessons(folder)
     if (await withAntialgorithm(author, project.antialgorithm, folder.id, signal)) task += ANTI_BEGINNINGS
-    const answer = await assign(task, author, lead, signal, true)
-    const found = parseBeginnings(answer)
-    if (!found.length) throw new Error('Der Autor hat keine Anfänge geliefert. Versuch es noch einmal.')
-    updateProject(folder, (p) => { p.beginnings = found.slice(0, 3) })
+    const excluded = [...project.beginnings, ...covered].map(ideaTitle)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const seen = new Set(excluded)
+      const found = parseBeginnings(await assign(task, author, lead, signal, true)).filter((idea) => {
+        const key = ideaTitle(idea)
+        if (!key || seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      if (found.length === 3) {
+        updateProject(folder, (p) => { p.beginnings = found })
+        return
+      }
+      task += '\n\nDer vorige Versuch enthielt keine drei neuen Ideen. Antworte mit genau drei verschiedenen nummerierten Vorschlägen im verlangten Format.'
+    }
+    throw new Error('Piko konnte keine drei unterschiedlichen neuen Ideen liefern. Versuch es noch einmal.')
   }, (message) => { beginningsProblems.set(folder.id, message) })
 }
 
@@ -574,7 +598,9 @@ function updateLast(folder: AgentFolder, change: (part: TikTokPart) => void): vo
 export function startFirstPart(leadId: string, idea: string): void {
   const { folder } = leadFolder(leadId)
   if (runs.has(folder.id)) return
+  if (projectFor(folder).parts.length) throw new Error('Das erste Video wurde bereits gestartet.')
   updateProject(folder, (p) => { p.parts = [{ number: 1, idea, kind: 'own', stage: 'writing' }]; p.beginnings = [] })
+  beginningsProblems.delete(folder.id)
   runStep(leadId)
 }
 
@@ -586,7 +612,11 @@ export function startNextPart(leadId: string, kind: PartKind, idea: string): num
   const last = p.parts[p.parts.length - 1]
   if (last && last.stage !== 'done') return null
   const number = Math.max(0, ...p.parts.map((x) => x.number)) + 1
-  p.parts.push({ number, idea: kind === 'own' ? idea : '', kind, stage: 'writing' })
+  const chosen = idea.trim()
+  if (kind === 'fresh' && !p.beginnings.includes(chosen)) throw new Error('Wähl zuerst eine von Pikos Video-Ideen aus.')
+  p.parts.push({ number, idea: kind === 'sequel' ? '' : chosen, kind, stage: 'writing' })
+  p.beginnings = []
+  beginningsProblems.delete(folder.id)
   saveProject(p, folder)
   runStep(leadId)
   return number
@@ -622,7 +652,7 @@ export function continueStep(leadId: string): void { runStep(leadId, true) }
 // under "Dateien & Wissen"), and every helper gets them with its next task, so later parts learn from them.
 
 const feedbackPath = (folder: AgentFolder): string => join(folderRoot(folder), ...FEEDBACK_FILE.split('/'))
-const FEEDBACK_HEAD = '# Feedback zu den Videos\n\nWas der Nutzer an fertigen Videos verbessert haben möchte. Piko gibt diese Punkte Autor, Sprecher und Animator bei jedem neuen Part mit. Du kannst hier Punkte ändern oder löschen.\n'
+const FEEDBACK_HEAD = '# Feedback zu den Videos\n\nWas der Nutzer an fertigen Videos verbessert haben möchte. Piko gibt diese Punkte Autor und Animator bei jedem neuen Part mit. Du kannst hier Punkte ändern oder löschen.\n'
 
 function keepFeedback(folder: AgentFolder, part: TikTokPart, points: string[]): void {
   const clean = points.map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean)
@@ -729,11 +759,17 @@ async function step(lead: Agent, folder: AgentFolder, signal: AbortSignal, resum
   }
 
   if (part.stage === 'recording') {
-    const speaker = helper('voice', project, folder)
-    const dir = voiceDir(part, folder)
-    rmSync(dir, { recursive: true, force: true })
-    const answer = await assign(voiceTask(part, project, parseScript(readScript(part, folder))) + lessons(folder), speaker, lead, signal, true)
-    if (!recordings(part, folder).length) throw new Error(`Es ist keine Aufnahme entstanden. Antwort des Sprechers: ${answer.slice(0, 300)}`)
+    const currentScript = readScript(part, folder)
+    let takeScript = currentScript
+    if (part.feedback?.trim()) {
+      const author = helper('story', project, folder)
+      setStep(folder.id, 'Passt den Sprechertext an dein Feedback an')
+      takeScript = cleaned(await assign(revisionTask(currentScript, part.feedback) +
+        '\nPasse nur den Sprechertext, seine Satzzeichen und Pausen an. Die Stimme bleibt fest. Szenen und Bildbeschreibungen bleiben gleich.',
+      author, lead, signal, true))
+    }
+    await recordScenes(part, project, parseScript(takeScript), folder, signal)
+    if (takeScript !== currentScript) writeFileSync(scriptPath(part, folder), takeScript)
     // The voice must fill the chosen length; clearly short → more content and one new take.
     const target = targetSeconds(project)
     const recorded = await recordedSeconds(part, folder)
@@ -744,10 +780,8 @@ async function step(lead: Agent, folder: AgentFolder, signal: AbortSignal, resum
       const longer = cleaned(await assign(lengthenTask(current, `die Aufnahme dauert nur ${recorded.toFixed(1)} s`, project), author, lead, signal, true))
       setStep(folder.id, null)
       if (parseScript(longer).scenes.length && spokenCharacters(parseScript(longer)) > spokenCharacters(parseScript(current))) {
+        await recordScenes(part, project, parseScript(longer), folder, signal)
         writeFileSync(scriptPath(part, folder), longer)
-        rmSync(dir, { recursive: true, force: true })
-        const retake = await assign(voiceTask(part, project, parseScript(longer)), speaker, lead, signal, true)
-        if (!recordings(part, folder).length) throw new Error(`Es ist keine Aufnahme entstanden. Antwort des Sprechers: ${retake.slice(0, 300)}`)
       }
     }
     updateLast(folder, (x) => { x.stage = 'voice'; x.feedback = null })
@@ -758,8 +792,11 @@ async function step(lead: Agent, folder: AgentFolder, signal: AbortSignal, resum
     const animator = helper('video', project, folder)
     const before = video(part, folder)
     const beforeDate = before ? mtime(before) : 0
-    const recs: { name: string; seconds: number }[] = []
-    for (const f of recordings(part, folder)) recs.push({ name: f.split(/[/\\]/).pop() ?? f, seconds: (await duration(f)) ?? 0 })
+    const recs: { path: string; name: string; seconds: number }[] = []
+    for (const f of recordings(part, folder)) recs.push({ path: f, name: f.split(/[/\\]/).pop() ?? f, seconds: (await duration(f)) ?? 0 })
+    if (recs.length !== parseScript(readScript(part, folder)).scenes.length || !recs.length || recs.some((r) => !r.seconds)) {
+      throw new Error('Für jede Skriptszene wird eine lesbare Sprecheraufnahme benötigt.')
+    }
     // The style's skill, fetched by Piko so the animator always builds with it.
     let skillFolder: string | null = null
     if (project.styleKind === 'preset' && findStyle(project.stylePreset)) {
@@ -790,6 +827,16 @@ async function step(lead: Agent, folder: AgentFolder, signal: AbortSignal, resum
     tidyVideoFolder(part, folder)
     const made = video(part, folder)
     if (!made || mtime(made) <= beforeDate) throw new Error(`Es liegt noch kein fertiges Video im Ordner. Antwort des Animators: ${answer.slice(0, 300)}`)
+    const work = join(partDir(part, folder), WORK_FOLDER)
+    mkdirSync(work, { recursive: true })
+    const effects = join(work, 'Geräusche.wav')
+    const withVoice = join(work, 'Video mit Stimme.tmp.mp4')
+    setStep(folder.id, 'Setzt die freigegebenen Sprecheraufnahmen ins Video')
+    try {
+      await muxNarration(made, recs, existsSync(effects) ? effects : null, withVoice, signal)
+      if (signal.aborted) throw new Cancelled()
+      renameSync(withVoice, made)
+    } finally { rmSync(withVoice, { force: true }) }
     await addMusic(made, part, project, folder, signal)
     updateLast(folder, (x) => { x.stage = 'done'; x.feedback = null; x.finished = false })
   }

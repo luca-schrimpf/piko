@@ -4,7 +4,7 @@ import { basename, extname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { newAgent, newFolder, type Agent, type AgentFolder } from '@shared/models'
 import {
-  type AIAccess, type TikTokProject, MUSIC_FOLDER, TIKTOK_FILE, TIKTOK_LEAD_NAME, TIKTOK_REFERENCES, TIKTOK_SUMMARY, findLanguage, findStyle,
+  type AIAccess, type TikTokProject, type TikTokVoiceSelection, MUSIC_FOLDER, TIKTOK_FILE, TIKTOK_LEAD_NAME, TIKTOK_REFERENCES, TIKTOK_SUMMARY, findLanguage, findStyle,
   formatLabel, isAbo, isKnownModel, languageCode, lengthText, normalizeProject, projectSummary, providerOf, recommendedStory,
   recommendedVideo, storyText, styleText, tiktokModel, videoText, STYLE_SOURCES, SUBSCRIPTION_PREFIX
 } from '@shared/api/video'
@@ -133,7 +133,7 @@ export function leadPrompt(project: TikTokProject): string {
     'Ideen, Hooks für die ersten zwei Sekunden, Skripte und den Ablauf jedes Parts. Andere Agenten in diesem Ordner briefst du und ' +
     `holst sie dazu, wenn es hilft. Die Einstellungen des Projekts liegen in gemeinsam/${TIKTOK_FILE} und lesbar in ` +
     `gemeinsam/Wissen/${TIKTOK_SUMMARY}; halte dich daran. Der Nutzer kann sie jederzeit ändern. ` +
-    'Jeden Part machen deine Helfer: Autor schreibt das Skript, Sprecher nimmt die Stimme auf, Animator baut das Video im Code. ' +
+    'Für jeden Part schreibt der Autor das Skript, Piko nimmt es mit der Projektstimme auf und der Animator baut das Video im Code. ' +
     'Ihre Dateien liegen unter gemeinsam/Parts/Part 01/ usw. (Skript.md, Stimme/, Video/).'
   if (project.setupComplete) text += '\n\n' + projectSummary(project) + '\n' + helperRules(project)
   return text
@@ -227,7 +227,7 @@ export function helperSetup(project: TikTokProject, folder: AgentFolder, purpose
 export const storyModelFor = (p: TikTokProject): string => (isKnownModel(p.storyModel) ? p.storyModel : recommendedStory(p, access()).modelID)
 export const videoModelFor = (p: TikTokProject): string => tiktokModel(p.videoModel)?.id ?? recommendedVideo(p, access()).modelID
 
-export const languageOf = (p: TikTokProject): { code: string; language: string; country: string } => {
+export const languageOf = (p: Pick<TikTokVoiceSelection, 'language'>): { code: string; language: string; country: string } => {
   const l = findLanguage(p.language)
   return { code: languageCode(l), language: l.language, country: l.country }
 }

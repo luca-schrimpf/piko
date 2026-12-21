@@ -67,10 +67,15 @@ function promptFrom(system: string, turns: Turn[], agentName: string, resume: bo
   return parts.join('\n\n')
 }
 
-function friendly(message: string): string {
+function friendly(message: string, subscriptionChat: boolean): string {
   const l = message.toLowerCase()
-  if (/login|unauthorized|401|auth/.test(l)) return 'Codex ist nicht angemeldet oder der OpenAI-API-Key wurde abgelehnt. Prüfe den API-Key in den Einstellungen oder führe im Terminal „codex login“ aus.'
+  if (/unknown configuration field|unrecognized (?:option|argument)|unexpected argument/.test(l)) return `Der Codex-Aufruf ist mit dieser CLI-Version inkompatibel. ${message}`
   if (/usage limit|rate limit|quota/.test(l)) return `Dein Codex-Limit ist gerade erreicht: ${message}`
+  if (/\b(?:401|unauthorized|authentication failed|invalid api key|not logged in|login required|token (?:has )?expired)\b/.test(l)) {
+    return subscriptionChat
+      ? 'Codex konnte dein ChatGPT-Konto nicht authentifizieren. Prüfe die Anmeldung mit „codex login status“.'
+      : 'Codex konnte sich nicht authentifizieren. Prüfe deine Codex-Anmeldung oder den OpenAI-API-Schlüssel.'
+  }
   return `Codex: ${message}`
 }
 
@@ -88,7 +93,7 @@ export function stream(r: CodexRequest): AsyncIterable<StreamEvent> {
   const args = ['exec', '--json', '--skip-git-repo-check', '-C', c.project,
     '--sandbox', c.canWrite ? 'workspace-write' : 'read-only', '-c', 'approval_policy="never"']
   if (subscriptionChat) {
-    args.push('--ignore-user-config', '-c', 'model_provider="openai"', '-c', 'force_login_method="chatgpt"')
+    args.push('--ignore-user-config', '-c', 'model_provider="openai"')
     if (r.model !== codexChatID) args.push('--model', r.model.slice('codex:'.length))
     if (!c.resume && !c.canWrite) args.push('--ephemeral')
   } else args.push('--model', r.model)
@@ -174,7 +179,7 @@ export function stream(r: CodexRequest): AsyncIterable<StreamEvent> {
       }
       case 'turn.failed':
         done = true
-        q.finish(new APIError(friendly(String((j.error as { message?: string } | undefined)?.message ?? lastError))))
+        q.finish(new APIError(friendly(String((j.error as { message?: string } | undefined)?.message ?? lastError), subscriptionChat)))
         break
       case 'error': lastError = String(j.message ?? lastError); break
     }
@@ -193,7 +198,7 @@ export function stream(r: CodexRequest): AsyncIterable<StreamEvent> {
     done = true
     if (r.signal?.aborted) { q.finish(new Cancelled()); return }
     const reason = lastError || res.stderr.trim()
-    q.finish(new APIError(reason ? friendly(reason.slice(-300)) : `Codex hat ohne Antwort aufgehört (Code ${res.code}).`))
+    q.finish(new APIError(reason ? friendly(reason.slice(-300), subscriptionChat) : `Codex hat ohne Antwort aufgehört (Code ${res.code}).`))
   }, (e: Error) => { if (!done) { done = true; q.finish(new APIError(`Codex konnte nicht starten: ${e.message}`)) } })
   return q
 }

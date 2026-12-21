@@ -4,7 +4,7 @@ import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSyn
 import { basename, dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import type { ListenModelInfo, LocalModelInfo, VoiceLibraryState } from '@shared/api/voice'
+import { QWEN_REFERENCE_MODEL, type ListenModelInfo, type LocalModelInfo, type VoiceLibraryState } from '@shared/api/voice'
 import { broadcast } from '../ipc'
 import { settings } from '../db'
 import { home, isMac } from '../platform'
@@ -33,6 +33,8 @@ export interface Model {
   /** Own model: how the voice is given to it (Qwen3-TTS kinds take a speaker or a description). */
   custom?: { type: string; speakers: string[] }
 }
+export const supportsVoiceReference = (m: Model): boolean =>
+  m.kind === 'qwenDesign' || m.kind === 'qwen' || m.custom?.type === 'voice_design' || m.custom?.type === 'custom_voice'
 
 const supertonic: Model = (() => {
   const styles = ['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'M5']
@@ -280,7 +282,17 @@ export const listenModels: ListenModel[] = [
     ])
   }
 ]
-const anyModel = (id: string): Downloadable | undefined => modelById(id) ?? listenModels.find((m) => m.id === id)
+export const qwenReferenceModel: Downloadable = {
+  id: QWEN_REFERENCE_MODEL, name: 'Qwen3-TTS Referenzmodell',
+  repo: 'mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit', revision: '50f45ef0047cde7e84c2ef04326acb8ada2436a7',
+  files: qwenFiles(5_522, '9488e7005cc0cf44f8804eb543668d0763bb1c649ce6f1eddc663519524b3182').map((file) => {
+    if (file.path === 'model.safetensors') return { ...file, size: 1_304_461_214 }
+    if (file.path === 'model.safetensors.index.json') return { ...file, size: 77_731 }
+    return file
+  })
+}
+const supplementalModels = qwenSupported ? [...listenModels, qwenReferenceModel] : listenModels
+const anyModel = (id: string): Downloadable | undefined => modelById(id) ?? supplementalModels.find((m) => m.id === id)
 export const bytesOf = (m: Downloadable): number => m.files.reduce((n, f) => n + f.size, 0)
 
 /** "supertonic3/M1" → ["supertonic3", "M1"]; anything else → Supertonic's M1 (LocalVoices.split). */
@@ -325,7 +337,7 @@ const downloads = new Map<string, AbortController>()
 let lastSent = 0
 
 export function libraryState(): VoiceLibraryState { return { ...state, downloading: { ...state.downloading } } }
-export function refresh(): void { state.installed = [...allModels(), ...listenModels].filter((m) => folderOf(m) !== null).map((m) => m.id); emit() }
+export function refresh(): void { state.installed = [...allModels(), ...supplementalModels].filter((m) => folderOf(m) !== null).map((m) => m.id); emit() }
 export function emit(force = true): void {
   const now = Date.now()
   if (!force && now - lastSent < 200) return
@@ -340,7 +352,7 @@ export function infos(): LocalModelInfo[] {
     id: m.id, name: m.name, blurb: m.blurb, license: m.license, kind: m.kind, languages: m.languages,
     adjustableSpeed: m.adjustableSpeed, bytes: bytesOf(m), voices: m.voices.map(({ id, voiceID, name, detail }) => ({ id, voiceID, name, detail })),
     installed: state.installed.includes(m.id), shared: !m.path && isShared(m), own: m.kind === 'custom', inPlace: !!m.path,
-    describes: m.kind === 'qwen' || m.kind === 'qwenDesign' || m.kind === 'custom'
+    describes: m.kind === 'qwen' || m.kind === 'qwenDesign' || m.kind === 'custom', supportsReference: supportsVoiceReference(m)
   }))
 }
 

@@ -75,10 +75,12 @@ export interface TikTokProject {
   parts: TikTokPart[]
   /** "story" | "voice" | "video" → agent id. */
   helpers: Record<string, string>
+  /** Three suggestions for the next video, cleared when that video starts. */
   beginnings: string[]
 }
 
 export const TIKTOK_FILE = 'TikTok-Projekt.json'
+export type TikTokVoiceSelection = Pick<TikTokProject, 'voice' | 'voiceDescription' | 'language'>
 export const TIKTOK_SUMMARY = 'Projekt-Einstellungen.md'
 export const TIKTOK_REFERENCES = 'Stil-Referenzen'
 export const TIKTOK_LEAD_NAME = 'Regie'
@@ -824,6 +826,9 @@ declare module '../ipc' {
     'video.tiktok.stylePreview': (preview: string) => Promise<string | null>
     /** Ids of the local voice models that are downloaded (best effort; [] when unknown). */
     'video.tiktok.installedVoices': () => Promise<string[] | null>
+    'video.tiktok.voiceReference': (folderId: string, selection: TikTokVoiceSelection) => Promise<boolean>
+    'video.tiktok.previewVoiceReference': (folderId: string, selection: TikTokVoiceSelection) => Promise<boolean>
+    'video.tiktok.confirmVoiceReference': (folderId: string, selection: TikTokVoiceSelection) => Promise<void>
     'video.tiktok.state': (folderId: string) => Promise<PipelineState>
     'video.tiktok.partFiles': (folderId: string, number: number) => Promise<PartFiles>
     'video.tiktok.suggestBeginnings': (leadId: string) => Promise<void>

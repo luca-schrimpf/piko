@@ -41,6 +41,7 @@ export const openAIVoices: VoiceOption[] = [
 ]
 
 /** A Piko voice model as the window sees it (LocalVoices.Model without the file list). */
+export const QWEN_REFERENCE_MODEL = 'qwen3-tts-base'
 export interface LocalModelInfo {
   id: string
   name: string
@@ -60,6 +61,7 @@ export interface LocalModelInfo {
   inPlace: boolean
   /** Takes "Stimme beschreiben" and stage directions (Qwen3-TTS, own models). */
   describes: boolean
+  supportsReference: boolean
 }
 
 export interface VoiceLibraryState {
@@ -195,7 +197,7 @@ declare module '../ipc' {
     'voice.library.delete': (modelId: string) => Promise<void>
     'voice.library.clearProblem': () => Promise<void>
     /** ▶︎ of a Piko voice on the start of `text` (or a stock sentence); again = stop. */
-    'voice.preview': (voiceId: string, language: string, text: string, description?: string) => Promise<void>
+    'voice.preview': (voiceId: string, language: string, text: string, description?: string) => Promise<boolean>
 
     /** "Einsprechen": records `text` with a Piko voice into the agent's "Sprecher" folder and adds it to the chat. */
     'voice.studio.record': (agentId: string, chatId: string | null, text: string) => Promise<{ path: string; messageId: string } | null>

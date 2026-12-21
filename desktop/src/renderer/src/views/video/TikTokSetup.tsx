@@ -7,9 +7,9 @@ import {
   CLAUDE_API_MODELS, CLAUDE_SUBSCRIPTION_MODELS, CODEX_MODELS, companyOf, newestOnly, LENGTH_CUSTOM, MUSIC_VOLUMES, STOCK_KEYS, OPENAI_MODELS, STYLE_SOURCES, TIKTOK_FIRST_REFERENCE_LIMIT,
   CAPTION_STYLES, TIKTOK_LANGUAGES, VIDEO_LENGTHS, VIDEO_STYLES, findLanguage, findStyle, flag, formatSeconds, languageCode, lengthText,
   modelDisplayName, providerOf, readiness, recommendedStory, recommendedVideo, styleAspect, tiktokModel, usageLevel, usageText,
-  videoReadiness, type AIAccess, type CaptionStyle, type Recommendation, type StyleSource, type TikTokModel, type TikTokProject, type VideoStyle
+  videoReadiness, type AIAccess, type CaptionStyle, type Recommendation, type StyleSource, type TikTokModel, type TikTokProject, type TikTokVoiceSelection, type VideoStyle
 } from '@shared/api/video'
-import type { LocalModelInfo } from '@shared/api/voice'
+import { QWEN_REFERENCE_MODEL, type LocalModelInfo } from '@shared/api/voice'
 import { ChoiceCard, Hint, Segmented, SelectionDot, useFileURL } from './bits'
 import { RefineBox } from './Refine'
 
@@ -95,7 +95,7 @@ export function TikTokSetup({ initial, leadId, folderId, onClose, run, busy }: {
       <div className={`tiktok-step col${step === 4 ? ' wide' : ''}`}>
         {step === 0 && <TopicStep draft={draft} patch={patch} />}
         {step === 1 && <LanguageStep draft={draft} patch={patch} />}
-        {step === 2 && <VoiceStep draft={draft} patch={patch} catalog={catalog?.local} />}
+        {step === 2 && <VoiceStep draft={draft} patch={patch} catalog={catalog?.local} folderId={folderId} />}
         {step === 3 && <ScriptStep draft={draft} patch={patch} />}
         {step === 4 && <StyleStep draft={draft} patch={patch} folderId={folderId} editing={editing} run={run} />}
         {step === 5 && <LengthStep draft={draft} patch={patch} />}
@@ -225,7 +225,7 @@ function LanguageStep({ draft, patch }: { draft: TikTokProject; patch: Patch }):
 
 // MARK: 3 · Voice model
 
-function VoiceStep({ draft, patch, catalog }: { draft: TikTokProject; patch: Patch; catalog?: LocalModelInfo[] }): React.JSX.Element {
+function VoiceStep({ draft, patch, catalog, folderId }: { draft: TikTokProject; patch: Patch; catalog?: LocalModelInfo[]; folderId: string }): React.JSX.Element {
   const library = useLibrary()
   const lang = findLanguage(draft.language)
   const code = languageCode(lang)
@@ -278,8 +278,8 @@ function VoiceStep({ draft, patch, catalog }: { draft: TikTokProject; patch: Pat
             <select className="field" style={{ maxWidth: 320 }} value={choice.id} onChange={(e) => patch({ voice: e.target.value })}>
               {model.voices.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.detail}</option>)}
             </select>
-            <Button small icon={library.previewing === choice.id ? (library.previewLoading ? 'loader-circle' : 'square') : 'play'}
-              onClick={() => void invoke('voice.preview', choice.id, code, '', choice.voiceID === 'design' ? draft.voiceDescription : '')}>{library.previewing !== choice.id ? 'Probe hören' : library.previewLoading ? 'Wird erzeugt …' : 'Stoppen'}</Button>
+            {!model.supportsReference && <Button small icon={library.previewing === choice.id ? (library.previewLoading ? 'loader-circle' : 'square') : 'play'}
+              onClick={() => void invoke('voice.preview', choice.id, code, '')}>{library.previewing !== choice.id ? 'Probe hören' : library.previewLoading ? 'Wird erzeugt …' : 'Stoppen'}</Button>}
           </div>}
           {selected && model.installed && choice?.voiceID === 'design' && <div className="col" style={{ paddingLeft: 28, gap: 6 }} onClick={(e) => e.stopPropagation()}>
             <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>Wie klingt deine Stimme?</span>
@@ -287,10 +287,13 @@ function VoiceStep({ draft, patch, catalog }: { draft: TikTokProject; patch: Pat
               placeholder="z. B. „Frau, Ende 20, warm und leicht rauchig, spricht ruhig und deutlich“"
               onChange={(e) => patch({ voiceDescription: e.target.value })} />
             <span className="muted" style={{ fontSize: 11 }}>
-              {draft.voiceDescription.trim() ? 'Mit „Probe hören“ hörst du, wie sie klingt. Die Stimme bleibt in allen Parts gleich.'
-                : 'Beschreib Geschlecht, Alter, Klang und Tempo. Ohne Beschreibung nimmt Piko eine neutrale Stimme.'}</span>
+              Beschreib Geschlecht, Alter, Klang und Tempo. Ohne Beschreibung nimmt Piko eine neutrale Stimme.</span>
             <RefineBox kind="voice" project={draft} text={draft.voiceDescription} onApply={(voiceDescription) => patch({ voiceDescription })} />
           </div>}
+          {selected && model.installed && choice && model.supportsReference &&
+            <QwenReference key={JSON.stringify([choice.id, code, choice.voiceID === 'design' ? draft.voiceDescription.trim() : ''])}
+              folderId={folderId} voice={choice.id} language={draft.language}
+              voiceDescription={choice.voiceID === 'design' ? draft.voiceDescription.trim() : ''} library={library} />}
           {selected && !model.installed && received !== undefined && <span className="muted" style={{ paddingLeft: 28, fontSize: 12 }}>
             Du kannst schon weitermachen, der Download läuft im Hintergrund.</span>}
         </SelectCard>
@@ -298,6 +301,55 @@ function VoiceStep({ draft, patch, catalog }: { draft: TikTokProject; patch: Pat
       {library.problem && <p className="tiktok-problem" role="alert">{library.problem}</p>}
     </div>
   </StepFrame>
+}
+
+function QwenReference({ folderId, voice, language, voiceDescription, library }: TikTokVoiceSelection & {
+  folderId: string; library: ReturnType<typeof useLibrary>
+}): React.JSX.Element {
+  const [heard, setHeard] = useState(false)
+  const [confirmed, setConfirmed] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [problem, setProblem] = useState('')
+  const loading = library.previewing === voice && library.previewLoading
+  const playing = library.previewing === voice
+  const installed = library.installed.includes(QWEN_REFERENCE_MODEL)
+  const downloading = library.downloading[QWEN_REFERENCE_MODEL] !== undefined
+
+  useEffect(() => {
+    let active = true
+    void invoke('video.tiktok.voiceReference', folderId, { voice, language, voiceDescription })
+      .then((ready) => { if (active) setConfirmed(ready) })
+      .catch((e: Error) => { if (active) setProblem(e.message) })
+    return () => { active = false }
+  }, [folderId, voice, language, voiceDescription])
+
+  async function confirm(): Promise<void> {
+    setSaving(true)
+    setProblem('')
+    try {
+      await invoke('video.tiktok.confirmVoiceReference', folderId, { voice, language, voiceDescription })
+      setConfirmed(true)
+    } catch (e) { setProblem((e as Error).message) }
+    finally { setSaving(false) }
+  }
+
+  return <div className="col" style={{ paddingLeft: 28, gap: 6 }} onClick={(e) => e.stopPropagation()}>
+    <div className="row tiktok-wrap" style={{ gap: 8 }}>
+      <Button small icon={loading ? 'loader-circle' : playing ? 'square' : 'play'} onClick={() => {
+        void invoke('video.tiktok.previewVoiceReference', folderId, { voice, language, voiceDescription })
+          .then((played) => { if (played) setHeard(true) }).catch((e: Error) => setProblem(e.message))
+      }}>{loading ? 'Wird erzeugt …' : playing ? 'Stoppen' : 'Probe hören'}</Button>
+      {confirmed ? <span className="muted">Hörprobe als Vorlage gespeichert</span>
+        : <Button small disabled={!heard || saving} onClick={() => void confirm()}>Diese Stimme verwenden</Button>}
+    </div>
+    {!installed && <div className="row tiktok-wrap" style={{ gap: 8 }}>
+      <span className="muted">Für die Aufnahme mit dieser Vorlage braucht Piko das Qwen-Referenzmodell (ca. 2 GB).</span>
+      <Button small onClick={() => void invoke(downloading ? 'voice.library.cancel' : 'voice.library.download', QWEN_REFERENCE_MODEL)}>
+        {downloading ? 'Download abbrechen' : 'Referenzmodell laden'}
+      </Button>
+    </div>}
+    {problem && <p className="tiktok-problem" role="alert">{problem}</p>}
+  </div>
 }
 
 // MARK: 4 · Scripts
@@ -528,7 +580,7 @@ function Extras({ draft, patch, folderId, run }: { draft: TikTokProject; patch: 
         <span className="tiktok-logo"><Icon name="music" size={17} /></span>
         <div className="col grow" style={{ gap: 3 }}>
           <span style={{ fontSize: 14, fontWeight: 500 }}>Hintergrundmusik</span>
-          <span className="secondary" style={{ fontSize: 12 }}>Piko legt sie nach dem Bau leise unter die Stimme, macht sie leiser, sobald gesprochen wird, und blendet sie am Ende aus. Bei mehreren Titeln bekommt jeder Part den nächsten.</span>
+          <span className="secondary" style={{ fontSize: 12 }}>Piko legt sie nach dem Bau leise unter die Stimme, macht sie leiser, sobald gesprochen wird, und blendet sie am Ende aus. Bei mehreren Titeln bekommt jedes Video den nächsten.</span>
         </div>
       </div>
       {draft.musicTracks.length > 0 && <div className="col" style={{ gap: 4 }}>
