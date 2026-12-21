@@ -3,11 +3,11 @@ tags: [piko, start]
 ---
 # Piko – Übersicht
 
-Piko ist dein Team aus KI-Agenten. Die Mac-App (Swift) wird als **eine Electron-App für Windows und Mac** nachgebaut.
+Piko ist dein Team aus KI-Agenten. Piko ist **eine Electron-App für Windows und Mac**.
 
 - Projektordner: `~/Desktop/Projekte/Piko` (Git, Repo `luca-schrimpf/piko`)
-- Electron-App: `desktop/` · Swift-Original: `Piko/` + `Piko.xcodeproj`
-- Die Swift-App bleibt, bis die Electron-App gleichwertig ist. Danach nur noch Electron.
+- Electron-App: `desktop/`
+- Die Swift-App ist seit 21.12.2026 gelöscht (App, Daten, Quellcode). Der alte Code steht nur noch in der git-Geschichte (bis Commit `7ee787b`).
 - Reihenfolge: erst Mac komplett, **Windows-Build ganz am Ende**.
 
 ## Karte

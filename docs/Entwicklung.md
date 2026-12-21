@@ -8,7 +8,7 @@ Zurück: [[Piko]]
 - **Piko Dev** im Dock (`~/Applications/Piko Dev.app`): ein Klick startet `npm run dev`. Log: `~/Library/Logs/PikoDev.log`.
 - Neu bauen (nach Electron-Update): `desktop/scripts/make-dev-app.sh`.
 - Terminal: `cd desktop && npm run dev`. `npm run typecheck`, `npm run build`.
-- Die Dev-App teilt Daten (`Piko Desktop`) mit einer installierten Electron-Piko. Die Swift-App in `/Applications/Piko.app` ist getrennt.
+- Die Dev-App teilt Daten (`Piko Desktop`) mit einer installierten Electron-Piko.
 
 ## Testen per Skript
 `npx electron-vite dev -- --remote-debugging-port=9222`, dann `node scripts/cdp.mjs shot bild.png` / `eval "<JS>"` / `click "<Text>"`.

@@ -14,9 +14,9 @@ Zurück: [[Piko]]
 3. **Windows-Feinschliff** (ganz am Ende): `.cmd`-Shims und Quoting, `claude.exe` finden, Text einfügen per `SendKeys`, Diktat-Kürzel, Tray-Icon, `titleBarOverlay`, Schnellfenster-Kürzel, Segoe UI Variable.
 4. **Windows-Installer:** x64-Installation, Deinstallation, echtes GitHub-Release.
 5. **Erstes Release:** Repo privat oder öffentlich klären, `package-lock.json` committen, Tag setzen, Update bei Kollegen prüfen. Siehe [[Release und Update]].
-6. **Später:** Import der Swift-Daten (Agenten, Chats), Kalender/Erinnerungen auf Windows, Mac-Developer-ID.
+6. **Später:** Kalender/Erinnerungen auf Windows, Mac-Developer-ID.
 7. **Aufräumen:** `desktop/dist/Piko-0.1.2-*` und `mac-arm64` löschen, sobald das Release hochgeladen ist.
-8. **Löschen live prüfen:** In der Dev-App einen Test-Agenten und einen Test-Ordner löschen und schauen, ob die Ordner im Papierkorb landen (nur wenn die Swift-App nicht läuft). Alte Reste in `~/Piko` erst nach Rückfrage entfernen.
+8. **Löschen live prüfen:** In der Dev-App einen Test-Agenten und einen Test-Ordner löschen und schauen, ob die Ordner im Papierkorb landen. Alte Reste in `~/Piko` sind am 21.12.2026 aufgeräumt.
 9. **TikTok-Stimme mit einem regulär vom Animator gerenderten Projekt prüfen.** Die Aufnahme aus der bestätigten Qwen-Probe und der MP4-Export sind im isolierten Projekt getestet. Vor `npm run dist:mac` immer `scripts/build-qwen-helper.sh` laufen lassen.
 10. **Kokoro auf Windows prüfen** (UTM Win11 ARM): Modell laden, Probe hören. Auf dem Mac getestet, siehe [[Module und Stand#Kokoro (Englisch, Mac und Windows)]].
 11. ~~**Blender als Renderer für 3D-Stile**~~ ✅ erledigt (21.12.2026), siehe [[Module und Stand#Blender (3D mit Blender)]]. Offen: ein echter Animator-Lauf mit „3D mit Blender“ bis zum fertigen Part; Blender-Suche auf Windows (UTM) prüfen.

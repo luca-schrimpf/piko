@@ -6,17 +6,16 @@ Zurück: [[Piko]]
 
 ## Regeln
 - Nicht ungefragt committen oder pushen.
-- `/Applications/Piko.app` (Swift) nicht ersetzen, ohne zu fragen.
 - Claude-Abo, kein API-Guthaben: Modellaufrufe brauchen einen Abo-Weg über Claude Code.
 - Kommunikation: Deutsch, kurz, ohne Fachjargon.
-- Auf dem Mac nichts starten, was gemeinsame Daten (iCloud-Eingang, `~/Piko`) ungefragt ändert, solange die Swift-App parallel läuft.
+- `~/Piko` und der iCloud-Eingang sind echte Nutzerdaten: nichts darin ungefragt ändern.
 - Kein Swarm mehr: eine KI arbeitet der Reihe nach. `HANDOFF.md` nach jedem Schritt aktuell halten.
 - Nicht übernehmen: Snipping-Tool.
 
 ## Lehren
 - Codex CLI 0.179 lehnt `-c force_login_method="chatgpt"` ab. Beim ChatGPT-Abo prüft Piko die vorhandene Anmeldung, verwendet den OpenAI-Anbieter und entfernt API-Key-Variablen nur aus der Umgebung des Unterprozesses. Fehler über veraltete CLI-Optionen sind getrennt von Anmeldefehlern zu melden.
 - **Vorfall iPhone-Eingang:** Die Electron-App verarbeitete einen echten Auftrag und überschrieb `Ordner.txt`. Jetzt ist `phoneInboxEnabled` standardmäßig aus.
-- Einsprechen schreibt nach `~/Piko/<Agent>/Sprecher`, das nutzt auch die Swift-App: vorher fragen.
+- Einsprechen schreibt nach `~/Piko/<Agent>/Sprecher`, das sind echte Nutzerdaten: vorher fragen.
 - Qwen3-TTS Stimmdesign baut die Stimme bei jeder Aufnahme neu aus dem Beschreibungstext: Jede Abweichung (Regieanweisung pro Satz, andere Sprechweise pro Part) klingt wie eine andere Person. Der Design-Text bleibt pro Stimme fest.
 - HyperFrames-CLI: `add` kopiert ohne `--no-clipboard` in die Zwischenablage des Nutzers; Bezahl-Teile (style-sampling, reverse-any-video, cloud, templates) und Meldebefehle (events, usage, feedback) nicht nutzen. Nutzungsdaten schaltet `HYPERFRAMES_NO_TELEMETRY=1` ab (setzt `quietHyperframes()`).
 - Lokale Dateien im Fenster immer über `app.fileURL` (gibt `piko-file://…`), nie selbst `file://` bauen: In der Dev-App kommt das Fenster von `http://localhost`, dort blockt Chromium `file://`.

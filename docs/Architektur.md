@@ -17,7 +17,7 @@ Zurück: [[Piko]]
 | Prozesse | `run()`/`which()` in `platform.ts` (`.cmd`-Shims, PATH-Fix); ffmpeg/yt-dlp: `which(name, { bundled: true })` |
 | Design | `theme.css`: Graphit, Amber, keine Glas-Effekte, keine Schatten; Bausteine in `components/ui.tsx` |
 | Arbeitsordner Agenten | `~/Piko` bzw. `%USERPROFILE%\Piko` (gleich wie Swift). Löschen: `src/main/removal.ts` legt den Ordner des Agenten bzw. den gemeinsamen Ordner in den Papierkorb (nur den gespeicherten Namen, nie fremde Ordner, nie das Projekt eines Coding-Agenten) |
-| App-Daten | Mac: `~/Library/Application Support/Piko Desktop` (getrennt von der Swift-App), Windows: `%APPDATA%\Piko` |
+| App-Daten | Mac: `~/Library/Application Support/Piko Desktop`, Windows: `%APPDATA%\Piko` |
 
 ## Ersatz für Mac-APIs
 | Mac | Electron |
