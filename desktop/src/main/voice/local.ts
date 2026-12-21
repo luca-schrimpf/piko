@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { Kokoro } from './kokoro'
 import { KOKORO_MODEL, folderOf, modelById, qwenReferenceModel, splitVoice, voiceByStored, type Model } from './library'
 import { PocketTTS, type VoiceState } from './pocket'
+import { directTake } from './audio'
 import { emotionalInstruction, qwenSamples, unloadQwen, type VoiceStyle, type VoiceReference } from './qwen'
 import { hasDirections, parts as scriptParts, type Part } from './script'
 import { Supertonic, concat, type SupertonicStyle } from './supertonic'
@@ -57,7 +58,7 @@ export async function samples(text: string, stored: string, language: string, op
   const selected = requireLocalVoice(opts.exactVoice || opts.reference ? stored : splitVoice(stored).join('/'))
   if (!hasDirections(text)) return render(text, selected, language, opts, null)
   let merged: Part[] = scriptParts(text)
-  if (opts.reference || !describesVoice(selected.model)) {
+  if (!opts.reference && !describesVoice(selected.model)) {
     // Voices that can't act: one take per stretch between pauses, without the directions.
     merged = []
     for (const p of scriptParts(text)) {
@@ -67,16 +68,20 @@ export async function samples(text: string, stored: string, language: string, op
     }
   }
   const out: Float32Array[] = []
-  let rate = 24_000, silence = 0
+  let rate = 24_000, silence = 0, spoke = false
   for (const p of merged) {
     silence += p.pause
     if (!p.text) continue
+    spoke = true
     const r = await render(p.text, selected, language, opts, p.direction)
     rate = r.rate
     if (out.length || silence > 0) out.push(new Float32Array(Math.round(silence * rate)))
-    out.push(r.samples)
+    out.push(opts.reference && p.direction ? await directTake(r.samples, rate, p.direction) : r.samples)
     silence = 0
   }
+  // A line with directions only ("[atmet aus] [leises Lachen]") has nothing to say: a quiet take of the pause (at least
+  // 1.5 s) instead of an error, so the scene keeps its place in the video.
+  if (!spoke) silence = Math.max(silence, 1.5)
   out.push(new Float32Array(Math.round(silence * rate)))
   return { samples: concat(out), rate }
 }

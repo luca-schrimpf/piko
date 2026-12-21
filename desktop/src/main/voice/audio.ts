@@ -16,6 +16,27 @@ export function tempFile(ext: string): string {
   return join(dir, `${randomUUID()}.${ext}`)
 }
 
+/** Keep the reference timbre and pitch. Only fixed filters, never pass raw tags to ffmpeg. */
+export async function directTake(samples: Float32Array, rate: number, tag: string): Promise<Float32Array> {
+  const bin = ffmpeg()
+  if (!bin || !samples.length) return samples
+  const tempo = /panisch|hektisch|schnell/i.test(tag) ? 1.12 : /nervös|aufgeregt/i.test(tag) ? 1.06
+    : /langsam|zöger|grübel|verunsichert/i.test(tag) ? 0.94 : 1
+  const gain = /flüster|leise/i.test(tag) ? -5 : /kopfstimme|verlegen/i.test(tag) ? -2 : 0
+  if (tempo === 1 && !gain) return samples
+  const input = tempFile('wav'), output = tempFile('wav')
+  try {
+    writeFileSync(input, encodeWav(samples, rate))
+    const result = await run(bin, ['-loglevel', 'error', '-i', input, '-af', `atempo=${tempo},volume=${gain}dB`, output], { timeoutMs: 30000 })
+    if (result.code !== 0) throw new Error('Sprechtempo konnte nicht angepasst werden. ' + result.stderr.slice(-200))
+    const audio = decodeWav(readFileSync(output), rate)
+    return audio.length ? audio : samples
+  } finally {
+    rmSync(input, { force: true })
+    rmSync(output, { force: true })
+  }
+}
+
 /** Converts with ffmpeg; mono, bitrate fitting the sample rate (AAC refuses 128 kbit/s at 24 kHz). */
 export async function convert(input: string, output: string, opts: { sampleRate?: number } = {}): Promise<void> {
   const bin = ffmpeg()

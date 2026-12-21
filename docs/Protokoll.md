@@ -4,7 +4,10 @@ tags: [piko, log]
 # Protokoll
 Zurück: [[Piko]] · Ausführlich: `desktop/HANDOFF.md`
 
+- **21.12.2026 (27):** Fehler „Das Sprachmodell hat keinen Ton erzeugt“ behoben: Eine Szene, deren Sprecherzeile nur Regieanweisungen enthält (z. B. `[atmet aus] [leises Lachen]`), ergab null Samples. `voice/local.ts` macht daraus jetzt eine stille Aufnahme (Pausenlänge, mindestens 1,5 s).
+- **21.12.2026 (26):** Referenz-Figuren im TikTok-Projekt: neuer Teil „Figuren“ im Stil-Schritt (für Vorlagen und eigene Stile), pro Figur Name, Beschreibung, Bilder und Haken „Hauptcharakter“ (kommt in jedem Video vor). Projektfeld `characters`, Bilder in `Figuren/`. Typecheck grün, noch nicht in der Dev-App angesehen.
 - **21.12.2026 (25):** Swift-Version gelöscht (in den Papierkorb): `/Applications/Piko.app`, `Application Support/Piko` (5,9 GB, alte Qwen-Modelle und 405 Skills), Backup, Caches, Einstellungen sowie `Piko/`, `Piko.xcodeproj`, `Piko.entitlements`, `Vendor/`, `tools/` im Projekt. In `~/Piko` alte Agenten-Ordner (Mira, Präsentator, Spielplaner, Piko, Video, Voice, Stimmproben-Test, Builds) und alte gemeinsame Ordner (App Entwicklung, Game Entwicklung, Fakten über den Menschen ×2) entfernt. Regeln zur Swift-App aus `CLAUDE.md` und `docs/` gestrichen. Die zwei Qwen-Modelle (Stimmdesign, 1.7B), die die neue App aus dem Swift-Ordner mitbenutzt hat, liegen jetzt in `Piko Desktop/Stimmen`.
+- **21.12.2026 (25):** Blender-Regeln ergänzt (Look mit echtem Licht und Unvollkommenheiten, fortsetzbarer Render mit Bilderprüfung), Ideen aus mromidev/claude-blender-skills; das Repo selbst nicht übernommen (Cycles, GPU, fremde Assets, Fenster-Brücke passen nicht zu Piko).
 - **21.12.2026 (24):** Update 0.1.4 vorbereitet (Stil-Seite, Blender, TikTok-Fixes): Typecheck und Build grün, neue Teile auf Windows-Fallen geprüft. `desktop/README.md` hat jetzt „Auf Windows weiterentwickeln“ und den Blender-Hinweis.
 - **21.12.2026 (23):** TikTok kann jetzt „3D mit Blender“ rendern (Render-Art im Stil-Schritt, `main/video/blender.ts`, Regeln im Animator-Auftrag). Testrender mit Blender 5.3.1 ergab ein MP4. Details in [[Module und Stand#Blender (3D mit Blender)]].
 - **21.12.2026 (22):** TikTok-Ideen enthalten einen skizzierten Bildeinstieg. Neue Skripte speichern und zeigen je Szene Bild, Bewegung, Einblendung und Sprechertext. Der Animator bekommt den freigegebenen Bildplan mit der Aufnahmedauer pro Szene.
@@ -33,3 +36,5 @@ Zurück: [[Piko]] · Ausführlich: `desktop/HANDOFF.md`
 - **20.12.2026 nachts:** Lokales Whisper statt Pflicht-OpenAI-Key.
 - **20.12.2026:** Stimmen-Ansichten, Update-Banner, universeller Windows-Installer, Windows-11-ARM-Test (Installation und echtes Update), Video-Studio, TikTok-Ansicht, Modellauswahl, Mac-Einstellungen, Mac-Icon.
 - **20.12.2026 abends:** Swarm beendet.
+
+- TikTok: Szenenprobe, Satzregie, Skriptprüfung und Längenkorrektur ergänzt.

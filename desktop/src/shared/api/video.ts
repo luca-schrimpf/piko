@@ -36,6 +36,18 @@ export interface TikTokPart {
   finished?: boolean
 }
 
+/** A figure of the series; with `main` it has to appear in every video. Its pictures live in Figuren/ of the project. */
+export interface TikTokCharacter {
+  id: string
+  name: string
+  /** Free text: who it is, what it looks like, what it does in the videos. */
+  notes: string
+  /** The main character: appears in every video. */
+  main: boolean
+  /** Relative to the project folder (Figuren/…). */
+  images: string[]
+}
+
 /** ~/Piko/Ordner (gemeinsam)/<Projekt>/TikTok-Projekt.json – the same file the Mac app reads and writes. */
 export interface TikTokProject {
   version: number
@@ -55,6 +67,8 @@ export interface TikTokProject {
   customStyleNotes: string
   /** Relative to the project folder. */
   referenceImages: string[]
+  /** Reference characters (with pictures), for preset and own styles alike. */
+  characters: TikTokCharacter[]
   lengthMode: LengthMode
   lengthSeconds: number
   lengthRange: string
@@ -88,6 +102,7 @@ export const TIKTOK_FILE = 'TikTok-Projekt.json'
 export type TikTokVoiceSelection = Pick<TikTokProject, 'voice' | 'voiceDescription' | 'language'>
 export const TIKTOK_SUMMARY = 'Projekt-Einstellungen.md'
 export const TIKTOK_REFERENCES = 'Stil-Referenzen'
+export const TIKTOK_CHARACTERS = 'Figuren'
 export const TIKTOK_LEAD_NAME = 'Regie'
 export const TIKTOK_STEP_COUNT = 7
 export const TIKTOK_FIRST_REFERENCE_LIMIT = 3
@@ -105,7 +120,7 @@ export const STOCK_KEYS = { pexels: 'pexels', pixabay: 'pixabay' } as const
 export function newProject(name: string): TikTokProject {
   return {
     version: 1, name, createdAt: new Date().toISOString(), topic: '', language: 'de-DE', voice: '', voiceDescription: '', scriptMode: 'assistant',
-    styleKind: 'preset', stylePreset: '', customStyleName: '', customStyleNotes: '', referenceImages: [], lengthMode: 'range',
+    styleKind: 'preset', stylePreset: '', customStyleName: '', customStyleNotes: '', referenceImages: [], characters: [], lengthMode: 'range',
     lengthSeconds: 30, lengthRange: 'short', lengthMinSeconds: 60, lengthMaxSeconds: 120, format: '9:16', storyModel: '',
     videoModel: '', antialgorithm: true, musicTracks: [], musicVolume: MUSIC_VOLUMES[1][0], stockMedia: false, captionStyle: '', renderer: 'animation', setupComplete: false, setupStep: 0, firstPart: null, parts: [], helpers: {}, beginnings: []
   }
@@ -125,6 +140,10 @@ export function normalizeProject(raw: unknown, name: string): TikTokProject {
   }
   const p = out as unknown as TikTokProject
   if (p.renderer !== 'blender') p.renderer = 'animation'
+  p.characters = (Array.isArray(p.characters) ? p.characters : []).filter((c) => c && typeof c === 'object').map((c, i) => ({
+    id: typeof c.id === 'string' && c.id ? c.id : `figur-${i + 1}`, name: typeof c.name === 'string' ? c.name : '', notes: typeof c.notes === 'string' ? c.notes : '',
+    main: c.main === true, images: Array.isArray(c.images) ? c.images.filter((x) => typeof x === 'string') : []
+  }))
   p.parts = (p.parts ?? []).map((x) => ({ number: Number(x.number) || 1, idea: x.idea ?? '', kind: x.kind ?? null, stage: x.stage ?? 'writing', problem: x.problem ?? null, feedback: x.feedback ?? null, finished: x.finished ?? x.stage === 'done' }))
   return p
 }
@@ -291,6 +310,12 @@ export function lengthText(p: TikTokProject): string {
   return VIDEO_LENGTHS.find((l) => l.id === p.lengthRange)?.label ?? p.lengthRange
 }
 
+export function minSeconds(p: TikTokProject): number {
+  if (p.lengthMode === 'exact') return p.lengthSeconds
+  if (p.lengthRange === LENGTH_CUSTOM) return Math.min(p.lengthMinSeconds, p.lengthMaxSeconds)
+  return ({ veryShort: 7, short: 15, medium: 30, long: 60 } as Record<string, number>)[p.lengthRange] ?? 60
+}
+
 export function maxSeconds(p: TikTokProject): number {
   if (p.lengthMode === 'exact') return p.lengthSeconds
   switch (p.lengthRange) {
@@ -311,6 +336,23 @@ export function typicalSeconds(p: TikTokProject): number {
     case 'medium': return 45
     default: return 120
   }
+}
+
+/** Every picture file of the project's characters (relative paths). */
+export const characterImages = (p: Pick<TikTokProject, 'characters'>): string[] => p.characters.flatMap((c) => c.images)
+
+/** The characters as rules for the story writer and the animator; '' when there are none. `folder` = where the pictures lie relative to the agent's folder. */
+export function characterRules(p: Pick<TikTokProject, 'characters'>, forVideo: boolean): string {
+  const list = p.characters.filter((c) => c.name.trim() || c.images.length)
+  if (!list.length) return ''
+  const lines = list.map((c) => {
+    const pics = c.images.length ? ` Bilder: ${c.images.join(', ')}.` : ''
+    return `  - ${c.name.trim() || 'Figur'}${c.main ? ' (Hauptcharakter: kommt in JEDEM Video vor)' : ' (Nebenfigur: nur, wenn es zur Geschichte passt)'}.${c.notes.trim() ? ' ' + c.notes.trim() : ''}${pics}`
+  })
+  const rule = forVideo
+    ? 'Sieh dir die Bilder jeder Figur an und zeichne/baue sie in jedem Video erkennbar gleich (Gesicht, Körperform, Farben, Kleidung, Proportionen). Erfinde kein neues Aussehen. Der Hauptcharakter ist in jeder Szene, in der es zur Handlung passt, im Bild und mindestens im Hook und im Schluss sichtbar.'
+    : 'Bau die Figuren in die Geschichte ein und gib ihnen im Bildplan eine feste Rolle. Der Hauptcharakter muss in jedem Video vorkommen (mindestens im Hook oder im Schluss) und verhält sich immer gleich; beschreib im Bildplan, wo und was er tut.'
+  return `- Figuren der Serie:\n${lines.join('\n')}\n  ${rule}`
 }
 
 export function styleText(p: TikTokProject): string {
@@ -548,6 +590,14 @@ export function projectSummary(p: TikTokProject): string {
   else if (p.styleKind === 'custom') {
     if (p.customStyleNotes.trim()) lines.push(`  - Beschreibung: ${p.customStyleNotes.trim()}`)
     for (const image of p.referenceImages) lines.push(`  - Referenzbild: ${SHARED_PREFIX}/${image}`)
+  }
+  if (p.characters.length) {
+    lines.push('- Figuren (Referenz-Characters):')
+    for (const c of p.characters) {
+      lines.push(`  - ${c.name.trim() || 'Figur'}${c.main ? ' – Hauptcharakter, muss in jedem Video vorkommen' : ''}`)
+      if (c.notes.trim()) lines.push(`    - Beschreibung: ${c.notes.trim()}`)
+      for (const image of c.images) lines.push(`    - Bild: ${SHARED_PREFIX}/${image}`)
+    }
   }
   lines.push(`- Videolänge: ${lengthText(p)}${p.lengthMode === 'exact' ? ' (genau)' : ' (ungefähr)'}`)
   lines.push(`- Format: ${formatLabel(p.format)}`)
@@ -823,6 +873,8 @@ declare module '../ipc' {
     /** Saves the first-part choice and updates Regie's briefing. */
     'video.tiktok.saveFirstPart': (leadId: string, first: FirstPart) => Promise<void>
     'video.tiktok.addReference': (folderId: string, sourcePath: string) => Promise<string>
+    /** Copies a picture of a character into Figuren/ of the project; returns its relative path. */
+    'video.tiktok.addCharacterImage': (folderId: string, sourcePath: string) => Promise<string>
     /** Feedback on a finished video: the points go into the folder's knowledge (Wissen/Video-Feedback.md), the part counts as finished. */
     'video.tiktok.finishPart': (leadId: string, partNumber: number, points: string[]) => Promise<void>
     /** The latest video once more, with these points (also kept in the knowledge). */
@@ -842,9 +894,11 @@ declare module '../ipc' {
     /** Ids of the local voice models that are downloaded (best effort; [] when unknown). */
     'video.tiktok.installedVoices': () => Promise<string[] | null>
     'video.tiktok.voiceReference': (folderId: string, selection: TikTokVoiceSelection) => Promise<boolean>
-    'video.tiktok.previewVoiceReference': (folderId: string, selection: TikTokVoiceSelection) => Promise<boolean>
+    'video.tiktok.previewVoiceReference': (folderId: string, selection: TikTokVoiceSelection, excerpt?: string) => Promise<boolean>
     'video.tiktok.confirmVoiceReference': (folderId: string, selection: TikTokVoiceSelection) => Promise<void>
     'video.tiktok.state': (folderId: string) => Promise<PipelineState>
+    'video.tiktok.readableCopy': (folderId: string, number: number) => Promise<string>
+    'video.tiktok.checkExport': (folderId: string, number: number) => Promise<{ summary: string; warnings: string[] }>
     'video.tiktok.partFiles': (folderId: string, number: number) => Promise<PartFiles>
     'video.tiktok.suggestBeginnings': (leadId: string) => Promise<void>
     'video.tiktok.startFirstPart': (leadId: string, idea: string) => Promise<void>

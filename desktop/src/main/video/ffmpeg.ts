@@ -53,6 +53,19 @@ async function ffmpeg(args: string[], opts: { timeoutMs?: number; signal?: Abort
   return r.stderr
 }
 
+/** A small, low-rate decode is sufficient for long black gaps and audio peak checks. */
+export async function detectExportIssues(file: string, hasAudio: boolean): Promise<string[]> {
+  const report = await ffmpeg(['-nostats', '-i', file, '-vf', 'fps=8,scale=160:-2,blackdetect=d=0.4:pix_th=0.06',
+    ...(hasAudio ? ['-af', 'volumedetect'] : []), '-f', 'null', '-'], { loglevel: 'info', timeoutMs: 60000 })
+  const warnings: string[] = []
+  const black = /black_start:([\d.]+)/.exec(report)
+  if (black) warnings.push(`Schwarzbild ab ${black[1]} s. Ist die Blende beabsichtigt?`)
+  const peak = /max_volume:\s*(-?[\d.]+)/.exec(report)
+  if (peak && Number(peak[1]) < -45) warnings.push('Die Tonspur ist sehr leise. Prüfe die Stimme.')
+  if (peak && Number(peak[1]) >= -0.1) warnings.push('Spitzenpegel am Limit. Prüfe laute Stellen auf Verzerrung.')
+  return warnings
+}
+
 /** The first `seconds` of a video, copied without re-encoding (AVAssetExportPresetPassthrough). */
 export async function trimStart(input: string, seconds: number, output: string): Promise<void> {
   mkdirSync(dirname(output), { recursive: true })
