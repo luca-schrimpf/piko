@@ -23,6 +23,7 @@ Zurück: [[Piko]] · Ausführlich: `desktop/HANDOFF.md`
 - **21.12.2026:** Neuen Bereich „Video-Shorts“ mit dem Nutzer geplant: [[Video-Shorts Bauplan]] und [[Monetarisierungsregeln]] angelegt, wichtige Regeln auf offiziellen Seiten gegengeprüft. Bilderzeugung über das ChatGPT-Abo (Codex) getestet, unslop-Plugin installiert. Kein App-Code geändert.
 - **21.12.2026:** [[Neubearbeitung der Video-Shorts]] als Übergabe für den Neuaufbau angelegt. Code und aktive Skills unverändert.
 
+- **21.12.2026 (29):** TikTok „Eigene Idee“ (erstes Video und „Neues Video erstellen“): Knopf „Skript-Datei hochladen (.md)“ liest die Datei ins Eingabefeld (`ScriptFileButton` in `TikTokProjectPane.tsx`, nutzt `app.pickFiles`/`app.readTextFile`).
 - **21.12.2026 (28):** Neue GitHub-`README.md` im Projektroot erstellt (Überblick, Vorteile, alle Module/Funktionen, Download- und Entwickler-Infos).
 - **21.12.2026 (27):** Fehler „Das Sprachmodell hat keinen Ton erzeugt“ behoben: Eine Szene, deren Sprecherzeile nur Regieanweisungen enthält (z. B. `[atmet aus] [leises Lachen]`), ergab null Samples. `voice/local.ts` macht daraus jetzt eine stille Aufnahme (Pausenlänge, mindestens 1,5 s).
 - **21.12.2026 (26):** Referenz-Figuren im TikTok-Projekt: neuer Teil „Figuren“ im Stil-Schritt (für Vorlagen und eigene Stile), pro Figur Name, Beschreibung, Bilder und Haken „Hauptcharakter“ (kommt in jedem Video vor). Projektfeld `characters`, Bilder in `Figuren/`. Typecheck grün, noch nicht in der Dev-App angesehen.
