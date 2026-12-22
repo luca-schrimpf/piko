@@ -3,6 +3,7 @@
 import { handle } from '../ipc'
 import { quietHyperframes } from './hyperframes'
 import { blenderPath } from './blender'
+import { browserPath } from './three'
 import { registerTools } from '../tools/registry'
 import { folders } from '../db'
 import { duration, thumbnail } from './ffmpeg'
@@ -37,6 +38,7 @@ export function startVideo(): void {
   handle('video.tiktok.access', () => tiktok.access())
   handle('video.tiktok.stylePreview', (name) => tiktok.stylePreview(name))
   handle('video.tiktok.blender', () => blenderPath())
+  handle('video.tiktok.three', () => browserPath())
   handle('video.tiktok.installedVoices', () => tiktok.installedVoiceModels())
   handle('video.tiktok.voiceReference', (folderId, selection) =>
     !!projectVoiceReference(folderRoot(folderOf(folderId)), selection.voice, tiktok.languageOf(selection).code, selection.voiceDescription))

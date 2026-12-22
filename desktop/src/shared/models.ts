@@ -16,7 +16,7 @@ export interface AgentFolder {
   sortIndex: number
   /** Folder name under ~/Piko/Ordner (gemeinsam)/ for the shared knowledge. */
   workspaceFolder: string
-  /** "" = ordinary folder, "tiktok" = a TikTok project. */
+  /** "" = ordinary folder, "tiktok" = a TikTok project, "shorts" = a channel profile (only shown under "Video-Shorts"). */
   kind: string
 }
 

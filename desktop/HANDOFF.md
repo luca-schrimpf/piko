@@ -2,6 +2,14 @@
 
 Für die nächste KI, die am Port weiterarbeitet. **Stabiles Wissen (Architektur, Regeln, Aufgaben) steht in `../docs/`, siehe `../CLAUDE.md`; diese Datei ist das ausführliche Protokoll.** Lies danach `SWARM.md` (Architektur, Dateibesitz, Mac→Windows-Ersatz) und `README.md` (Installation, Release).
 
+**22.12.2026 · Otto & Finch** – Three.js-Baukasten, ElevenLabs-Stimmen und englischer Kanal. Der Kanal wurde direkt in die echte Datenbank eingefügt (ein Ordner, ein Agent), Sicherung davor: `Application Support/Piko Desktop/Sicherung/`. Details in `docs/Module und Stand.md`.
+
+**22.12.2026 · 3D-Probe** – [Milo und Dexter](../Shorts/Milo-Dexter/) separat erstellt. Details in `docs/Module und Stand.md` unter Video-Shorts.
+
+**21.12.2026 · Shorts:** [Plan für den Neuaufbau](../docs/Neubearbeitung%20der%20Video-Shorts.md) mit Referenzanalyse und Pilotfolge hinterlegt. Etappe 1 (Profile) gebaut am 22.12.2026, siehe `../docs/Module und Stand.md`.
+
+**22.12.2026 · Modelle:** Opus 5.6 und Sonnet 5.6 eingebaut, Rückfall auf 5.5 bei Claude Code vor 2.1.354, siehe `../docs/Module und Stand.md` (Claude-Modelle).
+
 ## Ziel
 
 Die Mac-App **Piko** (Swift/SwiftUI, Quellen in `../Piko/`) wird als **eine Electron-App für Windows und Mac** nachgebaut, in diesem Ordner `desktop/`.
@@ -117,6 +125,17 @@ App mit `npx electron-vite dev -- --remote-debugging-port=9222` starten (im Hint
 
 ## Laufendes Protokoll (neueste oben)
 
+- **22.12.2026 – Video-Shorts, Etappe 3 (Fakten und Geschichten).** Neu: `main/shorts/research.ts`, Schritt `researching`, Felder `research` und `follows` am Video, `facts` an der Szene. Beschreibung: `../docs/Module und Stand.md`, Abschnitt „Video-Shorts“.
+  - Isoliert geprüft (Texte von ChatGPT, keine Videos): Oktopus-Folge von der Suche bis zum Skript, Prüfer meldet Unbelegtes, erfundenes Thema wird gestoppt, Upload-Text mit Quellen, fünf Fakten-Ideen, Geschichte bis zum Skript, Fortsetzung bis zu den Einstiegen, eigenes Skript mit einer falschen Aussage (Warnung), Comedy bis zu den Einstiegen. Für das Upload-Paket wurde der Stand in der Testdatei von Hand gesetzt.
+  - Nicht geprüft: Suche über das Claude-Abo oder API-Schlüssel, Stimme und Animation dieser Kanalarten, Windows.
+- **22.12.2026 – Referenzbilder der Hauptfigur (Video-Shorts).** `main/shorts/figure.ts`, `views/shorts/References.tsx`, Feld `Figure.images`. Neue Bilder bleiben bis zum Speichern, wo sie sind; Speichern kopiert sie, nicht mehr benutzte Kopien kommen in den Papierkorb. Stand: `../docs/Module und Stand.md`, Abschnitt „Video-Shorts“.
+  - Isoliert geprüft: PNG und HEIC, kaputte und fehlende Datei, drei Vorschläge mit Bildern, Anlegen, Entfernen, leeres Aussehen, Avatar über ChatGPT, Anweisungen an Animator und Prüfer, altes Profil ohne Bilder. Nicht geprüft: Dateiauswahl und Ziehen von Hand, Banner mit Vorlage, echte Animation, Windows.
+- **22.12.2026 – Video-Shorts, Etappe 2 (Ablauf).** Neu: `main/video/production.ts` (Aufnahme und Videobau aus `pipeline.ts` herausgelöst), `main/shorts/{videos,script,check,captions,flow}.ts`, `shared/api/shortsVideo.ts`, `views/shorts/{Videos,NewVideo,Video}.tsx`. Beschreibung: `../docs/Module und Stand.md`, Abschnitt „Video-Shorts“.
+  - Getestet mit eigenem `HOME` und `PIKO_TEST_DATA`, echter Qwen-Stimme und echtem ffmpeg. Texte und Prüfungen kamen von ChatGPT statt Claude, der Animator war ein Ersatz, der nur Farbflächen baut.
+  - Pilot „Pip und der Punkt“ mit eigenem Skript: zehn Szenen, Wortlaut unverändert, 32,3 s. Einen Satz neu gesprochen: nur diese Datei änderte sich, spätere Ereignisse rückten 0,34 s mit. Nur das Bild geändert: alle Aufnahmen gleich. Der Prüfer meldete das fehlende Bild und ließ genau einmal nachbessern.
+  - Zweites Video aus einer Idee mit drei Einstiegen; die gleiche Geschichte noch einmal hielt der Wiederholungsschutz auf. Anhalten, Neustart und Weitermachen geprüft. Kopie von „Pip denkt zu viel“ geöffnet, Export geprüft: 21,1 s, keine Warnungen.
+  - Dabei behoben: Rückfragen des Animators kamen auf der Videoseite nicht an; Untertitel lagen unterhalb der Sicherheitszone; der Entwurf „Neues Video“ merkte sich eine fehlende Stimme.
+  - Nicht geprüft: echte Animation, Rückfragen im echten Lauf, Hören der Aufnahmen, Wissensvideo im alten Ablauf, Windows.
 - **21.12.2026:** Szenenplanung in TikTok erweitert. Der Autor ergänzt fehlende Bildplan-Felder vor der Skriptfreigabe. Der Animator erhält die freigegebenen Vorgaben mit den Sprecherdateien und ihren Längen. Isolierter Test mit kontrollierten Agentenantworten: fehlende Felder ergänzt, Tontext getrennt geparst, altes Skript gelesen, Bildplan im Animator-Auftrag geprüft und Test-MP4 exportiert.
 - **21.12.2026:** Die TikTok-Galerie nennt neue Einträge „Video“. Die Vorschläge für ein eigenständiges neues Video nutzen denselben gespeicherten Ablauf wie beim ersten Video. Getestet in isoliertem Electron mit kontrollierten Autor-Antworten: drei Vorschläge, Wiederholung bei Duplikaten, vorheriges Set bei Fehler behalten, getroffene Wahl im Skriptauftrag.
 - **21.12.2026:** Die Vorschau für „The Bubble That Snaps“ blieb nach einem Feedback-Render im offenen Piko-Fenster stehen. Die MP4 dekodiert vollständig. `piko-file` adressiert Videos jetzt pro Dateiversion. In isoliertem Electron die vorherige Datei geöffnet, am selben Pfad atomar ersetzt, alte Range-Adresse abgewiesen, neue Range geprüft und die neue MP4 bis 30,23 s abgespielt.
@@ -212,3 +231,14 @@ App mit `npx electron-vite dev -- --remote-debugging-port=9222` starten (im Hint
 - **20.12. abends:** Swarm beendet, ab jetzt eine KI. Nächster Schritt: fehlende Stimmen-Ansichten (Aufgabe 3), weil der echte Chat-Test (Aufgabe 1) ein Token braucht, das der Nutzer selbst eingibt.
 
 - TikTok: siehe Module und Stand. Bei Änderungen des Hauptprozesses Piko Dev neu starten.
+
+**22.12.2026** · [Englische Pilotfolge](../Shorts/Briefing-Milo-Dexter/PROMPT.md) als Auftrag für eine andere KI vorbereitet.
+
+**22.12.2026** · [Fourteen Seconds](../Shorts/Briefing-Milo-Dexter/Part-02-Fourteen-Seconds.md) als Drehbuch abgelegt. Noch keine Aufnahmen oder Render.
+
+
+**22.12.2026** · Skript-Import (`shorts/scriptImport.ts`), Besetzung (`VideoSettings.cast`, `Wissen/Stimmen.json`) und Abgleich von Plan und Skript (`planDeviations`) gebaut. Stand in `docs/Module und Stand.md`.
+
+**22.12.2026** · Figuren pro Profil (`ProfileFields.figures`), Stil-Bibliothek (`shorts/styles.ts`, `views/shorts/Styles.tsx`, `Figures.tsx`). Echtes Profil Otto & Finch umgestellt, Sicherung in `userData/Sicherung/Otto-Finch vor Figuren`. Stand in `docs/Module und Stand.md`.
+
+**22.12.2026** · Modellwahl je Aufgabe (`shorts/models.ts`, `shared/api/shortsModels.ts`) und Live-Vorschau (`shorts/preview.ts`, `Preview.tsx`, `three-kit/render.mjs`). Stand in `docs/Module und Stand.md`.

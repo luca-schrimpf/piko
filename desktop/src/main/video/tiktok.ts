@@ -8,6 +8,7 @@ import {
   formatLabel, isAbo, isKnownModel, languageCode, lengthText, normalizeProject, projectSummary, providerOf, recommendedStory,
   recommendedVideo, storyText, styleText, tiktokModel, videoText, STYLE_SOURCES, SUBSCRIPTION_PREFIX
 } from '@shared/api/video'
+import { elevenVoiceOf } from '@shared/api/voice'
 import { agents, folders } from '../db'
 import { broadcast } from '../ipc'
 import { which } from '../platform'
@@ -165,7 +166,7 @@ export function createProject(name: string): Agent {
   const folder = folders.put(newFolder({ name, kind: 'tiktok', sortIndex: Math.max(0, ...folders.list().map((f) => f.sortIndex)) + 1 }))
   const a = access()
   // Leading and writing is Opus' work; through the subscription when it's there (Piko runs on the Abo first).
-  const modelID = a.claudeCode || !a.anthropicKey ? SUBSCRIPTION_PREFIX + 'claude-opus-5-5' : 'claude-opus-5-5'
+  const modelID = a.claudeCode || !a.anthropicKey ? SUBSCRIPTION_PREFIX + 'claude-opus-5-6' : 'claude-opus-5-6'
   const project = normalizeProject(null, name)
   const lead = agents.put(newAgent({
     name: TIKTOK_LEAD_NAME, role: 'Leitet das TikTok-Projekt', systemPrompt: leadPrompt(project), colorHex: freeColor(), modelID,
@@ -205,7 +206,8 @@ export function completeSetup(leadId: string, draft: TikTokProject, removed: str
     patch.webSearch = isAbo(project.storyModel)
   }
   // The project's voice for the lead ("local:<model>/<voice>", Agent.voiceID).
-  if (project.voice) patch.voiceID = `local:${project.voice}`
+  // An ElevenLabs voice stays with the videos: reading answers aloud with it would use up credits.
+  if (project.voice && !elevenVoiceOf(project.voice)) patch.voiceID = `local:${project.voice}`
   agents.patch(lead.id, patch)
 }
 

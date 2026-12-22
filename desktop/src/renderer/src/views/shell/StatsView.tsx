@@ -31,7 +31,7 @@ type Billed = Message & { agentId: string }
 export function StatsView(): React.JSX.Element {
   const [range, setRange] = useState<Range>('month')
   const [totalBudget] = useSetting<number>('totalBudgetUSD', 0)
-  const agents = useQuery(() => invoke('db.agents.list'), ['agents']) ?? []
+  const agents = useQuery(() => invoke('shell.billedAgents'), ['agents']) ?? []
   // Everything billed since the earliest point any view needs (the range or this month for the budgets).
   const from = new Date(Math.min(rangeStart(range).getTime(), monthStart().getTime()))
   const billed = useQuery(async () => (await invoke('db.messages.range', from.toISOString(), new Date(Date.now() + 86_400_000).toISOString())).filter((m) => m.costUSD > 0),

@@ -1,5 +1,5 @@
 // Channels of the "shell" module (agent B): tray, quick window, global shortcut, notifications, list/history helpers.
-import type { Chat } from '../models'
+import type { Agent, Chat } from '../models'
 
 /** Shortcut for the quick window (QuickShortcut in GlobalHotKeys.swift). Same setting key and raw values. */
 export type QuickShortcut = 'optionSpace' | 'commandShiftSpace' | 'controlOptionSpace' | 'off'
@@ -73,6 +73,8 @@ declare module '../ipc' {
     /** One-line preview of each agent's last message (AgentRow), by agent id. */
     'shell.previews': () => Promise<Record<string, string>>
     /** "Verlauf": chats with messages, newest first, filtered and searched. */
+    /** Everyone who may have costs, including the agents of channel profiles that the lists leave out. */
+    'shell.billedAgents': () => Promise<Agent[]>
     'shell.history': (q: { search: string; kind: HistoryKind; agentId: string | null }) => Promise<HistoryHit[]>
   }
   interface Events {

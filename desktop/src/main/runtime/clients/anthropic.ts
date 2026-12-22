@@ -9,7 +9,7 @@ export const endpoint = 'https://api.anthropic.com/v1/messages'
 export const apiVersion = '2026-10-21'
 const fallbackBeta = 'server-side-fallback-2026-07-01'
 /** Models that take the server-side refusal fallback. */
-const fallbackModels = new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5'])
+const fallbackModels = new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5'])
 /** Older models without the effort setting or the newer web search tool. */
 const legacyModels = new Set(['claude-haiku-4-5'])
 

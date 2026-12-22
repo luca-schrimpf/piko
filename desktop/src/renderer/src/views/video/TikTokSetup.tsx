@@ -2,15 +2,16 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, Toggle } from '@/components/ui'
 import { Icon } from '@/components/Icon'
 import { invoke } from '@/lib/api'
+import { ElevenVoices } from '../voice/ElevenVoices'
 import { formatBytes, useCatalog, useLibrary } from '../voice/hooks'
 import {
   BLENDER_URL, CLAUDE_API_MODELS, CLAUDE_SUBSCRIPTION_MODELS, CODEX_MODELS, companyOf, newestOnly, LENGTH_CUSTOM, MUSIC_VOLUMES, STOCK_KEYS, OPENAI_MODELS, STYLE_SOURCES, TIKTOK_FIRST_REFERENCE_LIMIT,
   CAPTION_STYLES, captionText, characterImages, TIKTOK_LANGUAGES, VIDEO_LENGTHS, VIDEO_STYLES, findLanguage, findStyle, flag, formatSeconds, languageCode, lengthText,
   modelDisplayName, providerOf, readiness, recommendedStory, recommendedVideo, styleAspect, tiktokModel, usageLevel, usageText,
-  videoReadiness, type AIAccess, type CaptionStyle, type Recommendation, type StyleSource, type TikTokModel, type TikTokCharacter, type TikTokProject, type TikTokVoiceSelection, type VideoStyle
+  videoReadiness, type AIAccess, type CaptionStyle, type Recommendation, type RenderKind, type StyleSource, type TikTokModel, type TikTokCharacter, type TikTokProject, type TikTokVoiceSelection, type VideoStyle
 } from '@shared/api/video'
-import { QWEN_REFERENCE_MODEL, type LocalModelInfo } from '@shared/api/voice'
-import { ChoiceCard, Hint, Segmented, SelectionDot, useFileURL } from './bits'
+import { QWEN_REFERENCE_MODEL, elevenVoiceOf, type LocalModelInfo } from '@shared/api/voice'
+import { ChoiceCard, Hint, Segmented, SelectCard, SelectionDot, useFileURL } from './bits'
 import { RefineBox } from './Refine'
 
 // TikTokSetupView.swift: the setup of a TikTok project in seven steps, shown instead of Regie's chat until it's done.
@@ -37,7 +38,7 @@ export function TikTokSetup({ initial, leadId, folderId, onClose, run, busy }: {
 
   useEffect(() => { void invoke('video.tiktok.access').then(setAccess).catch(() => undefined) }, [])
 
-  const voiceKnown = !catalog || catalog.local.some((model) => model.voices.some((voice) => voice.id === draft.voice))
+  const voiceKnown = !catalog || !!elevenVoiceOf(draft.voice) || catalog.local.some((model) => model.voices.some((voice) => voice.id === draft.voice))
   const errors = [
     draft.topic.trim() ? '' : 'Beschreib kurz dein Thema',
     '',
@@ -124,15 +125,6 @@ function StepFrame({ title, subtitle, hint = 'Das kannst du später jederzeit in
       {subtitle && <p className="secondary" style={{ fontSize: 14 }}>{subtitle}</p>}
       {hint && <Hint>{hint}</Hint>}
     </div>
-    {children}
-  </div>
-}
-
-/** A selectable card with the accent border when chosen (radius of a card, like Swift's cards). */
-function SelectCard({ selected, onClick, children, className = '', disabled }: { selected: boolean; onClick: () => void; children: ReactNode; className?: string; disabled?: boolean }): React.JSX.Element {
-  return <div role="button" tabIndex={disabled ? -1 : 0} aria-pressed={selected} aria-disabled={disabled}
-    className={`tiktok-select ${selected ? 'on' : ''} ${disabled ? 'off' : ''} ${className}`}
-    onClick={() => { if (!disabled) onClick() }} onKeyDown={(e) => { if (!disabled && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick() } }}>
     {children}
   </div>
 }
@@ -225,13 +217,14 @@ function LanguageStep({ draft, patch }: { draft: TikTokProject; patch: Patch }):
 
 // MARK: 3 · Voice model
 
-function VoiceStep({ draft, patch, catalog, folderId }: { draft: TikTokProject; patch: Patch; catalog?: LocalModelInfo[]; folderId: string }): React.JSX.Element {
+export function VoiceStep({ draft, patch, catalog, folderId }: { draft: TikTokProject; patch: Patch; catalog?: LocalModelInfo[]; folderId: string }): React.JSX.Element {
   const library = useLibrary()
   const lang = findLanguage(draft.language)
   const code = languageCode(lang)
   const selectedModel = draft.voice.split('/')[0] ?? ''
   // Models that speak the language first, then the rest.
   const models = [...(catalog ?? []).filter((m) => m.languages.includes(code)), ...(catalog ?? []).filter((m) => !m.languages.includes(code))]
+  const [tab, setTab] = useState<'local' | 'eleven'>(elevenVoiceOf(draft.voice) ? 'eleven' : 'local')
   const choose = (model: LocalModelInfo): void => { if (selectedModel !== model.id) patch({ voice: model.voices[0]?.id ?? '' }) }
 
   // Nothing chosen yet: take a downloaded model that speaks the language.
@@ -242,9 +235,11 @@ function VoiceStep({ draft, patch, catalog, folderId }: { draft: TikTokProject; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog])
 
-  return <StepFrame title="Welches Sprachmodell soll sprechen?"
-    subtitle="Piko spricht die Videos mit eigenen Stimmen ein. Ein Modell wird einmal geladen und läuft danach offline und gratis auf deinem Computer."
-    hint="Das Modell und die Stimme kannst du später jederzeit ändern.">
+  return <StepFrame title="Welche Stimme soll sprechen?"
+    subtitle={tab === 'local' ? 'Lokale Stimmen lädst du einmal. Danach sprechen sie offline und gratis auf deinem Computer.' : 'Stimmen von ElevenLabs klingen ausdrucksstark und kosten Credits aus deinem Konto dort.'}
+    hint="Die Stimme kannst du später jederzeit ändern.">
+    <div><Segmented value={tab} options={[['local', 'Lokal'], ['eleven', 'ElevenLabs']]} onChange={setTab} /></div>
+    {tab === 'eleven' ? <ElevenVoices language={code} value={draft.voice} onChange={(voice) => patch({ voice })} /> :
     <div className="col" style={{ gap: 10 }}>
       {code === 'de' && <p className="muted">Für Hochdeutsch kannst du im Qwen-Stimmdesign Jonas, Lena oder eine eigene Stimme testen. Vergleiche die bestätigten Stimmen mit demselben Satz.</p>}
       {!catalog && <span className="muted">Stimmen laden …</span>}
@@ -300,7 +295,7 @@ function VoiceStep({ draft, patch, catalog, folderId }: { draft: TikTokProject; 
         </SelectCard>
       })}
       {library.problem && <p className="tiktok-problem" role="alert">{library.problem}</p>}
-    </div>
+    </div>}
   </StepFrame>
 }
 
@@ -451,7 +446,10 @@ function StyleStep({ draft, patch, folderId, editing, run }: {
           <span className="muted tiktok-rowlabel">Stil</span>
           <Segmented value={draft.styleKind} options={[['preset', 'Stil auswählen'], ['custom', 'Eigenen Stil hochladen']]} onChange={(styleKind) => patch({ styleKind })} />
         </div>
-        <RenderPicker draft={draft} patch={patch} />
+        <div className="row" style={{ gap: 12, alignItems: 'flex-start' }}>
+          <span className="muted tiktok-rowlabel" style={{ paddingTop: 6 }}>Render-Art</span>
+          <RenderPicker value={draft.renderer} onChange={(renderer) => patch({ renderer })} />
+        </div>
       </div>
       {draft.styleKind === 'preset'
         ? <>
@@ -504,25 +502,26 @@ function PartHead({ number, title, detail }: { number: number; title: string; de
   </div>
 }
 
-/** How the picture is made: a 2D animation in code (default) or a 3D scene rendered by Blender without a window. */
-function RenderPicker({ draft, patch }: { draft: TikTokProject; patch: Patch }): React.JSX.Element {
-  const [blender, setBlender] = useState<string | null | undefined>(undefined)
-  const check = (): void => { void invoke('video.tiktok.blender').then(setBlender) }
+/** How the picture is made: as the style does it (2D, in code), or as a 3D scene with Blender or Three.js, both without a window. */
+export function RenderPicker({ value, onChange }: { value: RenderKind; onChange: (r: RenderKind) => void }): React.JSX.Element {
+  // undefined = still looking, null = the program is missing.
+  const [found, setFound] = useState<{ blender?: string | null; three?: string | null }>({})
+  const check = (): void => {
+    void invoke('video.tiktok.blender').then((blender) => setFound((f) => ({ ...f, blender })))
+    void invoke('video.tiktok.three').then((three) => setFound((f) => ({ ...f, three })))
+  }
   useEffect(check, [])
+  const missing = (text: string, name: string, url: string): React.JSX.Element => <div className="row tiktok-wrap" style={{ gap: 8, fontSize: 12 }}>
+    <span style={{ color: 'var(--waiting)' }}>{text}</span>
+    <a className="muted" style={{ fontSize: 12, cursor: 'pointer' }} onClick={() => void invoke('app.openExternal', url)}>{name}</a>
+    <Button small kind="ghost" onClick={check}>Nochmal prüfen</Button>
+  </div>
   return <div className="col" style={{ gap: 8 }}>
-    <div className="row" style={{ gap: 12 }}>
-      <span className="muted tiktok-rowlabel">Render-Art</span>
-      <Segmented value={draft.renderer} options={[['animation', 'Animation (Standard)'], ['blender', '3D mit Blender']]} onChange={(renderer) => patch({ renderer })} />
-    </div>
-    {draft.renderer === 'blender' && <div style={{ paddingLeft: 80 }}>
-      {blender === null
-        ? <div className="row tiktok-wrap" style={{ gap: 8, fontSize: 12 }}>
-            <span style={{ color: 'var(--waiting)' }}>Blender fehlt. Installier es kostenlos, dann baut der Animator deine Videos in 3D.</span>
-            <a className="muted" style={{ fontSize: 12, cursor: 'pointer' }} onClick={() => void invoke('app.openExternal', BLENDER_URL)}>blender.org</a>
-            <Button small kind="ghost" onClick={check}>Nochmal prüfen</Button>
-          </div>
-        : <Hint>Der Animator baut jede Szene als 3D-Szene in Blender und rendert sie im Hintergrund. Stimme, Untertitel und Musik legt Piko danach wie gewohnt darüber. Dauert länger als eine Animation.</Hint>}
-    </div>}
+    <div><Segmented value={value} options={[['animation', 'Animation (Standard)'], ['blender', '3D mit Blender'], ['three', '3D mit Three.js']]} onChange={onChange} /></div>
+    {value === 'blender' && (found.blender === null ? missing('Blender fehlt. Installier es kostenlos, dann baut der Animator deine Videos in 3D.', 'blender.org', BLENDER_URL)
+      : <Hint>Der Animator baut jede Szene in Blender und rendert sie im Hintergrund. Gut für aufwendige Räume und Materialien, braucht am längsten.</Hint>)}
+    {value === 'three' && (found.three === null ? missing('Zum Rendern fehlt ein Browser. Installier Google Chrome kostenlos.', 'google.com/chrome', 'https://www.google.com/chrome/')
+      : <Hint>Der Animator nutzt Pikos 3D-Baukasten mit weichem Licht und Figuren, die blicken, blinzeln und sprechen. Gut für Cartoon-Geschichten und schneller als Blender.</Hint>)}
   </div>
 }
 
@@ -582,7 +581,7 @@ function StyleSection({ source, draft, patch }: { source: StyleSource; draft: Ti
 const reducedMotion = (): boolean => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
 /** A style with its preview GIF: a still frame, playing while hovered or chosen (AnimatedGIF in Swift). */
-function StyleTile({ style, selected, onClick }: { style: VideoStyle; selected: boolean; onClick: () => void }): React.JSX.Element {
+export function StyleTile({ style, selected, onClick }: { style: VideoStyle; selected: boolean; onClick: () => void }): React.JSX.Element {
   const [hovered, setHovered] = useState(false)
   const [path, setPath] = useState<string | null>(null)
   const url = useFileURL(path)
@@ -831,7 +830,7 @@ function KeyField({ name, account, url, saved, onSaved }: { name: string; accoun
   </div>
 }
 
-function ReferenceTile({ path, remove }: { path: string; remove: () => void }): React.JSX.Element {
+export function ReferenceTile({ path, remove }: { path: string; remove: () => void }): React.JSX.Element {
   const url = useFileURL(path || null)
   return <div className="tiktok-reftile">
     {url ? <img src={url} alt="" /> : <span />}

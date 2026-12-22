@@ -1,0 +1,156 @@
+{
+ "titel": "We Sold the Daycare",
+ "zeilen": [
+  {
+   "id": "01",
+   "szene": 1,
+   "figur": "otto",
+   "text": "Finch and I just sold our daycare. For twelve bucks. And a chicken nugget.",
+   "aufnahme": "stimmen/elevenlabs/01-1.mp3",
+   "ersatz": "stimmen/versuche/01-1.wav",
+   "betont": "sold daycare twelve nugget",
+   "pause": 0.42
+  },
+  {
+   "id": "02",
+   "szene": 1,
+   "figur": "finch",
+   "text": "You ate the deposit?!",
+   "aufnahme": "stimmen/elevenlabs/02-1.mp3",
+   "ersatz": "stimmen/versuche/02-1.wav",
+   "betont": "ate deposit",
+   "pause": 0.12
+  },
+  {
+   "id": "03",
+   "szene": 2,
+   "figur": "otto",
+   "text": "Mom gets here in ten minutes. And the new owner's already made a few changes.",
+   "aufnahme": "stimmen/elevenlabs/03-1.mp3",
+   "ersatz": "stimmen/versuche/03-1.wav",
+   "betont": "ten owner's changes",
+   "pause": 0.4
+  },
+  {
+   "id": "04",
+   "szene": 2,
+   "figur": "finch",
+   "text": "He fired the teacher!",
+   "aufnahme": "stimmen/elevenlabs/04-1.mp3",
+   "ersatz": "stimmen/versuche/04-1.wav",
+   "betont": "fired teacher",
+   "pause": 0.14
+  },
+  {
+   "id": "05",
+   "szene": 2,
+   "figur": "otto",
+   "text": "He's four. He wanted someone with more experience.",
+   "aufnahme": "stimmen/elevenlabs/05-2.mp3",
+   "ersatz": "stimmen/versuche/05-1.wav",
+   "betont": "four experience",
+   "pause": 0.22
+  },
+  {
+   "id": "06",
+   "szene": 3,
+   "figur": "otto",
+   "text": "He hired a bear. Nap time starts at nine. Ends on Thursday.",
+   "aufnahme": "stimmen/elevenlabs/06-1.mp3",
+   "ersatz": "stimmen/versuche/06-1.wav",
+   "betont": "bear nine thursday",
+   "pause": 0.3
+  },
+  {
+   "id": "07",
+   "szene": 4,
+   "figur": "finch",
+   "text": "Wait! We can buy it back!",
+   "aufnahme": "stimmen/elevenlabs/07-1.mp3",
+   "ersatz": "stimmen/versuche/07-1.wav",
+   "betont": "wait back",
+   "pause": 0.35
+  },
+  {
+   "id": "08",
+   "szene": 4,
+   "figur": "otto",
+   "text": "We had thirty seconds. I grabbed the cash. Finch grabbed the bear.",
+   "aufnahme": "stimmen/elevenlabs/08-1.mp3",
+   "ersatz": "stimmen/versuche/08-1.wav",
+   "betont": "thirty cash bear",
+   "pause": 0.22
+  },
+  {
+   "id": "09",
+   "szene": 4,
+   "figur": "finch",
+   "text": "He's our lawyer.",
+   "aufnahme": "stimmen/elevenlabs/09-2.mp3",
+   "ersatz": "stimmen/versuche/09-1.wav",
+   "betont": "lawyer",
+   "pause": 0.18
+  },
+  {
+   "id": "10",
+   "szene": 5,
+   "figur": "otto",
+   "text": "He took the money. We got the keys. We were safe.",
+   "aufnahme": "stimmen/elevenlabs/10-1.mp3",
+   "ersatz": "stimmen/versuche/10-1.wav",
+   "betont": "money keys safe",
+   "pause": 0.35
+  },
+  {
+   "id": "11",
+   "szene": 5,
+   "figur": "buyer",
+   "text": "Where's my nugget?",
+   "aufnahme": "stimmen/elevenlabs/11-1.mp3",
+   "ersatz": "stimmen/versuche/11-1.wav",
+   "betont": "nugget",
+   "pause": 0.4
+  },
+  {
+   "id": "12",
+   "szene": 6,
+   "figur": "otto",
+   "text": "So, we agreed on a payment plan.",
+   "aufnahme": "stimmen/elevenlabs/12-2.mp3",
+   "ersatz": "stimmen/versuche/12-1.wav",
+   "betont": "payment plan",
+   "pause": 2.3
+  },
+  {
+   "id": "13",
+   "szene": 6,
+   "figur": "mom",
+   "text": "Sweetie, why are you wearing a hairnet?",
+   "aufnahme": "stimmen/elevenlabs/13-1.mp3",
+   "ersatz": "stimmen/versuche/13-1.wav",
+   "betont": "hairnet",
+   "pause": 0.35
+  },
+  {
+   "id": "14",
+   "szene": 6,
+   "figur": "otto",
+   "text": "I work here now.",
+   "aufnahme": "stimmen/elevenlabs/14-2.mp3",
+   "ersatz": "stimmen/versuche/14-1.wav",
+   "betont": "work",
+   "pause": 0.7
+  },
+  {
+   "id": "15",
+   "szene": 6,
+   "figur": "finch",
+   "text": "Two hundred nuggets to go.",
+   "aufnahme": "stimmen/elevenlabs/15-2.mp3",
+   "ersatz": "stimmen/versuche/15-1.wav",
+   "betont": "two hundred nuggets",
+   "pause": 0.55
+  }
+ ],
+ "nachlauf": 2.1
+}

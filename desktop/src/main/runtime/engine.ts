@@ -7,7 +7,7 @@ import {
   type Provider, autoID, isCodexModel, contextWindowFor, modelDisplayName, modelFor, modelCost, providerFor, providerInfo, resolveModel,
   routeModel, subscriptionPrefix
 } from '@shared/catalog'
-import { agents, chats, folders, settings } from '../db'
+import { agents, chats, folders, settings, teamAgents, teamFolders } from '../db'
 import { broadcast } from '../ipc'
 import { displayPath } from '../platform'
 import { getSecret } from '../secrets'
@@ -85,7 +85,7 @@ export function prepare(agent: Agent, text: string): Route | RuntimeError {
     return { provider: 'openai', apiKey: '', modelID, auto: false, codex: true }
   }
   if (isCoder(agent)) {
-    if (auto) { modelID = 'abo:claude-opus-5-5'; provider = 'claudeCode' }
+    if (auto) { modelID = 'abo:claude-opus-5-6'; provider = 'claudeCode' }
     else if (provider === 'anthropic') {
       const key = getSecret('anthropic')?.trim()
       if (!key) return rtError('Hinterlege zuerst deinen Anthropic-API-Key in den Einstellungen.', true)
@@ -167,6 +167,7 @@ function toolsFor(agent: Agent, provider: Provider, viaCodex: boolean): ToolEntr
     if (hasSkills) groups.push('skills')
     groups.push('gallery')
     if (agent.tiktokLead) groups.push('tiktok')
+    if (agent.folderId && folders.get(agent.folderId)?.kind === 'shorts') groups.push('shorts')
   }
   // Outside connections (Higgsfield …) only reach Claude Code; with them come uploads, downloads and result cards.
   if (provider === 'claudeCode' && activeConnectionsOf(agent).length) groups.push('connections', 'cards')
@@ -450,6 +451,11 @@ async function loop(agent: Agent, chat: Chat, store: Store, route: Route, ctx: R
       if (cancelled) outcome.cancelled = true
       if (!finished || outcome.failure || cancelled) break rounds
       outcome.lastStop = finished.stopReason
+      // 5.6 models: the answer did not fit a tool's schema and was cut off. Nothing in it may run.
+      if (finished.stopReason === 'schema_enforcement_failed') {
+        outcome.failure = new APIError('Claude hat die Antwort mitten in einem Werkzeug-Aufruf abgebrochen. Schick deine Nachricht einfach nochmal.')
+        break rounds
+      }
       container = finished.container ?? container
       if (provider === 'anthropic') transcript.push({ role: 'assistant', content: finished.assistantItems })
       else transcript.push(...finished.assistantItems)
@@ -620,7 +626,7 @@ function findAgent(name: string, list: Agent[]): Agent | null {
 
 /** The sidebar folder with this name (case ignored), created at the end of the list if there is none. */
 function folderNamed(name: string): { folder: ReturnType<typeof folders.list>[number]; isNew: boolean } {
-  const all = folders.list()
+  const all = teamFolders()
   const existing = all.find((f) => f.name.toLowerCase() === name.toLowerCase())
   if (existing) return { folder: existing, isNew: false }
   const folder = folders.put(newFolder({ name, sortIndex: Math.max(0, ...all.map((f) => f.sortIndex)) + 1 }))
@@ -636,7 +642,7 @@ async function orchestrate(call: ToolCall, row: Row, agent: Agent, ctx: RunCtx):
   if (!orchestratorSpecsFor(agent).some((s) => s.name === call.name)) {
     throw new ToolError('Das darfst du nicht. Der Nutzer kann es im Agenten-Editor unter „Darf Agenten anlegen“ erlauben.')
   }
-  const everyone = agents.list()
+  const everyone = teamAgents(agent)
   // Not the main agent, and not yourself: nobody briefs or asks themselves.
   const others = everyone.filter((x) => !x.isMain && x.id !== agent.id)
   const str = (k: string): string => String(a[k] ?? '').trim()
@@ -729,7 +735,7 @@ async function orchestrate(call: ToolCall, row: Row, agent: Agent, ctx: RunCtx):
         project = valid
         // Coding agents run through Claude Code: the Abo variant of a Claude model.
         if (providerFor(model) === 'anthropic' && modelFor(subscriptionPrefix + model)) model = subscriptionPrefix + model
-        else if (!isCodexModel(model) && (model === autoID || providerFor(model) !== 'claudeCode')) model = 'abo:claude-opus-5-5'
+        else if (!isCodexModel(model) && (model === autoID || providerFor(model) !== 'claudeCode')) model = 'abo:claude-opus-5-6'
       }
       let helperNote = ''
       // A TikTok project's helpers start with the AI chosen in its setup; the video helper is a coding agent.

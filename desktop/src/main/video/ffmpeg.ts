@@ -46,9 +46,9 @@ export async function duration(file: string): Promise<number | null> {
   return p && p.duration > 0 ? p.duration : null
 }
 
-async function ffmpeg(args: string[], opts: { timeoutMs?: number; signal?: AbortSignal; loglevel?: string } = {}): Promise<string> {
+async function ffmpeg(args: string[], opts: { timeoutMs?: number; signal?: AbortSignal; loglevel?: string; cwd?: string } = {}): Promise<string> {
   const ff = needFfmpeg()
-  const r = await run(ff, ['-hide_banner', '-loglevel', opts.loglevel ?? 'error', '-y', ...args], { timeoutMs: opts.timeoutMs ?? 600_000, signal: opts.signal })
+  const r = await run(ff, ['-hide_banner', '-loglevel', opts.loglevel ?? 'error', '-y', ...args], { timeoutMs: opts.timeoutMs ?? 600_000, signal: opts.signal, cwd: opts.cwd })
   if (r.code !== 0) throw new Error(r.timedOut ? 'ffmpeg hat zu lange gebraucht.' : (r.stderr.trim().split('\n').pop() || 'ffmpeg ist fehlgeschlagen.'))
   return r.stderr
 }
@@ -150,6 +150,12 @@ export async function muxNarration(video: string, scenes: { path: string; second
   }
   await ffmpeg(['-i', video, ...inputs, '-filter_complex', filters.join(';'), '-map', '0:v:0', '-map', effects ? '[mix]' : '[voice]',
     '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', output], { signal })
+}
+
+/** Draws an ASS subtitle file into the picture. It is named relative to its folder: the filter reads ":" and "\\" in paths its own way. */
+export async function burnSubtitles(video: string, dir: string, assName: string, output: string, signal?: AbortSignal): Promise<void> {
+  await ffmpeg(['-i', video, '-vf', `ass=${assName}`, '-map', '0:v:0', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'medium', '-crf', '17', '-pix_fmt', 'yuv420p',
+    '-c:a', 'copy', '-movflags', '+faststart', output], { signal, cwd: dir, timeoutMs: 1_200_000 })
 }
 
 /**

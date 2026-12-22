@@ -166,7 +166,7 @@ export const usesSubscription = (agent: Agent): boolean => providerFor(agent.mod
 /** Connections run through Claude Code: the Abo variant of its model. */
 export function subscriptionModelID(agent: Agent): string {
   if (usesSubscription(agent)) return agent.modelID
-  return modelFor(subscriptionPrefix + agent.modelID) ? subscriptionPrefix + agent.modelID : 'abo:claude-opus-5-5'
+  return modelFor(subscriptionPrefix + agent.modelID) ? subscriptionPrefix + agent.modelID : 'abo:claude-opus-5-6'
 }
 
 // MARK: For the runtime (module A)

@@ -1,6 +1,7 @@
 // Module "shell" (agent B, see desktop/SWARM.md): seed data, tray, quick window and its global shortcut,
 // notifications, and read helpers for the agent list and the history.
 import { app, globalShortcut } from 'electron'
+import { agents } from '../db'
 import { broadcast, handle } from '../ipc'
 import { showMain } from '../windows'
 import { history, previews } from './history'
@@ -30,6 +31,7 @@ export function startShell(): void {
   handle('shell.setBusy', (b) => setTrayBusy(b))
   handle('shell.notify', (n) => notify(n))
   handle('shell.previews', () => previews())
+  handle('shell.billedAgents', () => agents.list())
   handle('shell.history', (q) => history(q))
 
   try { applyTray() } catch (e) { console.error('[shell] tray failed', e) }

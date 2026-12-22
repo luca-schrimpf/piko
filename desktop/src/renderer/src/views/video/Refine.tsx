@@ -32,7 +32,7 @@ export function RefineBox({ kind, project, text, partNumber, onApply }: {
       <span className="muted" style={{ fontSize: 11 }}>
         {kind === 'topic' ? 'Macht aus deinem groben Thema eine klare Richtung mit Zielgruppe, Ton, Anfang und Schluss.'
           : kind === 'voice' ? 'Macht aus deinem Wunsch eine Beschreibung, mit der das Sprachmodell gut arbeiten kann: Alter, Klang, Tempo, Stimmung.'
-          : 'Ergänzt einen starken ersten Satz und einen Schluss, der sitzt.'} Sonnet 5.5 über dein Claude-Abo – kleine Aufgabe, kaum Verbrauch.
+          : 'Ergänzt einen starken ersten Satz und einen Schluss, der sitzt.'} Sonnet 5.6 über dein Claude-Abo – kleine Aufgabe, kaum Verbrauch.
       </span>
     </div>
     {problem && <p className="tiktok-problem" role="alert">{problem}</p>}

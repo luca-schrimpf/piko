@@ -9,6 +9,8 @@ import { SettingsView } from './views/shell/SettingsView'
 import { QuickPanel } from './views/shell/QuickPanel'
 import { TrayView } from './views/shell/TrayView'
 import { TikTokProjectPane } from './views/video/TikTokProjectPane'
+import { ShortsView } from './views/shorts/ShortsView'
+import { openChannel, goTo } from './views/shorts/state'
 import { KnowledgeView } from './views/library/KnowledgeView'
 import { SkillsView } from './views/library/SkillsView'
 import { ConnectionsView } from './views/library/ConnectionsView'
@@ -17,7 +19,7 @@ import { Onboarding } from './views/delivery/Onboarding'
 import { UpdateBanner, useUpdateStatus } from './views/delivery/UpdateBanner'
 
 // Root layout (RootView.swift): rail | agent list | chat, or one of the other sections. Lead owns this file.
-export type Section = 'chats' | 'knowledge' | 'skills' | 'connections' | 'automations' | 'stats' | 'history' | 'settings'
+export type Section = 'chats' | 'shorts' | 'knowledge' | 'skills' | 'connections' | 'automations' | 'stats' | 'history' | 'settings'
 
 /** Which root view this window shows: "#/" main window, "#/quick" quick panel, "#/tray" tray popover. */
 export function Root(): React.JSX.Element {
@@ -39,7 +41,14 @@ function App(): React.JSX.Element {
 
   useEvent('app.navigate', (n) => {
     if (n.section) setSection(n.section as Section)
-    if (n.agentId) { setSelected(n.agentId); if (!n.section) setSection('chats') }
+    const id = n.agentId
+    if (!id) return
+    // The lead of a channel profile has its chat under "Video-Shorts", not in the chat list.
+    void invoke('shorts.list').then((channels) => {
+      const channel = channels.find((c) => c.leadId === id)
+      if (channel) { openChannel(channel.folderId, 'chat'); setSection('shorts') }
+      else { setSelected(id); if (!n.section) setSection('chats') }
+    })
   })
   useEffect(() => {
     const k = (e: KeyboardEvent): void => { if ((e.metaKey || e.ctrlKey) && e.key === ',') { e.preventDefault(); setSection('settings') } }
@@ -59,12 +68,13 @@ function App(): React.JSX.Element {
       <div className="row grow" style={{ minHeight: 0, gap: 8, padding: 8, alignItems: 'stretch' }}>
         <Rail section={section} onSection={(s) => setSection(s as Section)} />
         {section === 'chats' && <>
-          <div style={{ width: listWidth, flex: 'none', display: 'flex' }}><AgentList selectedAgentId={agent?.id ?? null} onSelect={setSelected} /></div>
+          <div style={{ width: listWidth, flex: 'none', display: 'flex' }}><AgentList selectedAgentId={agent?.id ?? null} onSelect={setSelected} onNewChannel={() => { goTo({ at: 'new' }); setSection('shorts') }} /></div>
           {agent ? (agent.tiktokLead && agent.folderId
             ? <TikTokProjectPane key={agent.id} agentId={agent.id} />
             : <ChatView key={agent.id} agentId={agent.id} />)
             : <div className="panel grow" />}
         </>}
+        {section === 'shorts' && <ShortsView />}
         {section === 'knowledge' && <KnowledgeView selectedAgentId={agent?.id ?? null} onSelect={setSelected} />}
         {section === 'skills' && <SkillsView />}
         {section === 'connections' && <ConnectionsView />}

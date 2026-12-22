@@ -1,13 +1,13 @@
 import type { HistoryHit, HistoryKind } from '@shared/api/shell'
 import { delegationChatTitle } from '@shared/api/shell'
-import { agents, chats, messages } from '../db'
+import { chats, messages, teamAgents } from '../db'
 import { plain } from './notify'
 
 // Read-only helpers for the agent list (last-message previews) and "Verlauf" (HistoryView.swift).
 
 export function previews(): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const a of agents.list()) {
+  for (const a of teamAgents()) {
     const chat = chats.list(a.id)[0]
     const last = chat ? messages.list(chat.id).filter((m) => m.role !== 'system').at(-1) : undefined
     out[a.id] = last ? plain(last.text) : a.role
@@ -26,7 +26,7 @@ function snippet(text: string, query: string): string {
 export function history(q: { search: string; kind: HistoryKind; agentId: string | null }): HistoryHit[] {
   const query = q.search.trim().toLowerCase()
   const hits: HistoryHit[] = []
-  for (const a of agents.list()) {
+  for (const a of teamAgents()) {
     if (q.agentId && a.id !== q.agentId) continue
     for (const chat of chats.list(a.id)) {
       const isAutomation = chat.title.startsWith('⏱')

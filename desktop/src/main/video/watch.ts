@@ -51,7 +51,7 @@ Antworte nur mit den Notizen.`
 }
 
 /** The video, its title and its caption (TikTok/Instagram text under the video, YouTube description). */
-async function download(url: string, folder: string, signal: AbortSignal): Promise<{ video: string; title: string; caption: string }> {
+export async function download(url: string, folder: string, signal: AbortSignal): Promise<{ video: string; title: string; caption: string }> {
   const yt = ytDlpPath()
   if (!yt) {
     throw new Error('Zum Laden von Videos aus dem Netz braucht Piko das Programm yt-dlp. ' +

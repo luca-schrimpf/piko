@@ -4,6 +4,25 @@ tags: [piko, log]
 # Protokoll
 Zurück: [[Piko]] · Ausführlich: `desktop/HANDOFF.md`
 
+- **22.12.2026 (14):** Video-Shorts: Modelle je Aufgabe wählbar, Live-Vorschau mit Timeline beim Bauen. Siehe [[Module und Stand#Video-Shorts]].
+- **22.12.2026 (13):** Lade-Spinner in Video-Shorts und bei der ElevenLabs-Suche. Siehe [[Module und Stand#Video-Shorts]].
+- **22.12.2026 (12):** Mehrere Figuren mit eigener Stimme, Profil in Bereiche geteilt, eigene Bildstile (erstellen, aus Video lernen, exportieren, importieren), Part 2 neu als [Skript](../Shorts/Otto-Finch/Part-02-Fourteen-Seconds.md) mit Shem und roten Augen. Siehe [[Module und Stand#Video-Shorts]].
+- **22.12.2026 (11):** Eigenes Skript: Prüfer gibt nur noch Hinweise (außer echte Personen/Minderjährige), Planer soll Vorgaben nicht ersetzen, bei Abweichung ein zweiter Versuch. Part 2 hat die Yayo-Zeile. Typecheck grün, Szenenplan mit der neuen Zeile noch nicht gelungen, siehe [[Offene Aufgaben]].
+- **22.12.2026 (10):** Skript-Import mit Rückfragen, mehrere Stimmen pro Video, gemerkte Stimmen pro Figur, Abgleich von Plan und Skript. In einer getrennten Testumgebung geprüft. Siehe [[Module und Stand]].
+- **22.12.2026 (9):** Kanal „Otto & Finch“ mit fertiger Folge 1, Three.js als dritte Render-Art, ElevenLabs-Tab bei den Stimmen. Typecheck und Build grün. Siehe [[Module und Stand#Three.js (3D mit Three.js)]] und [[Module und Stand#ElevenLabs-Stimmen in Videos]].
+- **22.12.2026:** Erste separate Kinderzimmer-Testszene mit Milo und Dexter über Blender MCP aufgebaut. Siehe [[Module und Stand#Video-Shorts]].
+
+- **22.12.2026 (8):** Etappe 3 gebaut: Fakten-Kanäle mit nachgelesenen Quellen, Geschichten mit Fortsetzungen, „Neuer Video-Kanal“ statt „Neues TikTok-Projekt“. Siehe [[Module und Stand#Video-Shorts]].
+- **22.12.2026 (7):** Erstes echtes Short des Nutzers fertig und angesehen, Befunde in [[Offene Aufgaben]].
+- **22.12.2026 (6):** Stimme lässt sich im begonnenen Short wechseln, isoliert mit Paul → Jonas geprüft. Dabei behoben: Wellenform und Dauer blieben nach „Neu sprechen“ auf dem alten Stand (`voice/audio.ts` `audioInfo`). Siehe [[Module und Stand#Video-Shorts]].
+- **22.12.2026 (5):** Hörproben Paul, Jonas und VoxCPM2 verglichen, getrennt von echten Daten. Der Nutzer bleibt bei Jonas, siehe [[Module und Stand#Video-Shorts]].
+- **22.12.2026 (4):** Referenzbilder für die Hauptfigur in Video-Shorts, Aussehen als Text ist freiwillig. Vorschläge und Avatar im Test passend zur Vorlage, Typecheck und Build grün. Details: [[Module und Stand#Video-Shorts]].
+- **22.12.2026 (3):** Ablauf von Etappe 2 aus [[Video-Shorts Bauplan]] gebaut: Einstiege, Skript, Stimme, Video, Prüfer, Upload-Paket. Mit „Pip und der Punkt“ getrennt von echten Daten getestet, das Bild war dabei ein Platzhalter. Stand: [[Module und Stand#Video-Shorts]], offen: [[Offene Aufgaben]].
+- **22.12.2026 (2):** Opus 5.6 und Sonnet 5.6 eingebaut und als Standard gesetzt (Auto, neue Agenten, Helfer, TikTok, Video-Shorts); 5.5 bleibt wählbar. Details in [[Module und Stand#Claude-Modelle]]. Typecheck und Build grün, Umschaltung mit Ersatz-Claude-Code getestet, echte 5.6-Antworten noch offen.
+- **22.12.2026:** Etappe 1 von [[Video-Shorts Bauplan]] gebaut: Bereich „Video-Shorts“, Profile, drei Vorschläge, Avatar und Banner über das ChatGPT-Abo, Kanalseite, Ideen-Vorrat, Chat mit der Regie. Getrennt von echten Daten getestet, Typecheck und Build grün. Claude Code war nicht angemeldet, deshalb kamen die Texte im Test von ChatGPT.
+- **21.12.2026:** Neuen Bereich „Video-Shorts“ mit dem Nutzer geplant: [[Video-Shorts Bauplan]] und [[Monetarisierungsregeln]] angelegt, wichtige Regeln auf offiziellen Seiten gegengeprüft. Bilderzeugung über das ChatGPT-Abo (Codex) getestet, unslop-Plugin installiert. Kein App-Code geändert.
+- **21.12.2026:** [[Neubearbeitung der Video-Shorts]] als Übergabe für den Neuaufbau angelegt. Code und aktive Skills unverändert.
+
 - **21.12.2026 (29):** TikTok „Eigene Idee“ (erstes Video und „Neues Video erstellen“): Knopf „Skript-Datei hochladen (.md)“ liest die Datei ins Eingabefeld (`ScriptFileButton` in `TikTokProjectPane.tsx`, nutzt `app.pickFiles`/`app.readTextFile`).
 - **21.12.2026 (28):** Neue GitHub-`README.md` im Projektroot erstellt (Überblick, Vorteile, alle Module/Funktionen, Download- und Entwickler-Infos).
 - **21.12.2026 (27):** Fehler „Das Sprachmodell hat keinen Ton erzeugt“ behoben: Eine Szene, deren Sprecherzeile nur Regieanweisungen enthält (z. B. `[atmet aus] [leises Lachen]`), ergab null Samples. `voice/local.ts` macht daraus jetzt eine stille Aufnahme (Pausenlänge, mindestens 1,5 s).
@@ -40,3 +59,9 @@ Zurück: [[Piko]] · Ausführlich: `desktop/HANDOFF.md`
 - **20.12.2026 abends:** Swarm beendet.
 
 - TikTok: Szenenprobe, Satzregie, Skriptprüfung und Längenkorrektur ergänzt.
+
+- **22.12.2026:** Übergabepaket für Milo und Dexter erstellt, siehe [[Neubearbeitung der Video-Shorts#Englische 3D-Probe]].
+
+- **22.12.2026:** Milo und Dexter, Part 02 „Fourteen Seconds“ als Skript ergänzt. Siehe [[Neubearbeitung der Video-Shorts]].
+
+- **22.12.2026:** Version auf 0.1.5 gesetzt, Typecheck und Build grün, alles nach GitHub gepusht (noch kein Release-Tag).

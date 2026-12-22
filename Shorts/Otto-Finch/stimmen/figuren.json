@@ -1,0 +1,10 @@
+{
+  "otto":  { "seed": 11, "beschreibung": "American boy, seven years old, high bright child voice, native US English accent, confident and cheeky, talks like a tiny smug salesman, crisp and quick, amused.",
+             "probe": "Listen, I know business. You buy low, you sell high, and you never, ever share your juice box. Trust me. I'm basically a genius." },
+  "finch": { "seed": 7, "beschreibung": "American boy, six years old, very high thin child voice, native US English accent, nervous and anxious, talks fast, slightly nasal, worried.",
+             "probe": "Wait, wait, wait. That is not a good idea. Did you even read the rules? We are going to be in so much trouble!" },
+  "buyer": { "seed": 5, "beschreibung": "American boy, four years old, small low-energy child voice, native US English accent, completely deadpan, slow and flat, serious like a mafia boss.",
+             "probe": "I like this chair. It is my chair now. Bring me the apple juice. And close the door." },
+  "mom":   { "seed": 3, "beschreibung": "American woman, mid thirties, warm gentle motherly voice, native US English accent, friendly, slightly puzzled, smiling.",
+             "probe": "Hi sweetheart, I'm here! Did you have a good day? Go grab your jacket, honey, we're having pasta tonight." }
+}

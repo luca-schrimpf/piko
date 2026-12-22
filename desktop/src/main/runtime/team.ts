@@ -21,7 +21,7 @@ import { isRoute, prepare, run, save, type Row, type RunCtx } from './engine'
 // MARK: Model choice (ModelPick)
 
 export type Level = 'leicht' | 'normal' | 'stark'
-const claudeIDs: Record<Level, string> = { leicht: 'claude-haiku-5-5', normal: 'claude-sonnet-5-5', stark: 'claude-opus-5-5' }
+const claudeIDs: Record<Level, string> = { leicht: 'claude-haiku-5-5', normal: 'claude-sonnet-5-6', stark: 'claude-opus-5-6' }
 const openAIIDs: Record<Level, string> = { leicht: 'gpt-6-luna', normal: 'gpt-6.1-terra', stark: 'gpt-6.2-sol' }
 const levelOf = (raw: unknown, fallback: Level): Level => (raw === 'leicht' || raw === 'normal' || raw === 'stark' ? raw : fallback)
 

@@ -14,6 +14,8 @@ Piko ist dein Team aus KI-Agenten. Piko ist **eine Electron-App für Windows und
 - [[Architektur]] – Technik, Ordner, Mac→Electron-Ersatz
 - [[Module und Stand]] – was fertig ist, was offen ist
 - [[Offene Aufgaben]] – nächste Schritte in Reihenfolge
+- [[Video-Shorts Bauplan]] – neuer Bereich mit Profilen, Entscheidungen und Etappen
+- [[Monetarisierungsregeln]] – was Videos für Einnahmen erfüllen müssen
 - [[Entwicklung]] – Piko Dev, Dock, Testen
 - [[Release und Update]] – Bauen, Tag, GitHub, Auto-Update
 - [[Regeln und Lehren]] – Vorfälle, Dos und Don'ts

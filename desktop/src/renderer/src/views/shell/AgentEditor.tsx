@@ -57,7 +57,7 @@ export function AgentEditor({ target, onClose, onCreate }: { target: EditorTarge
   /** Connections and coding run through Claude Code: switch to the Abo variant of the chosen model. */
   const subscriptionModel = (id: string): string => {
     if (providerFor(id) === 'claudeCode' && modelFor(id)) return id
-    return modelFor(subscriptionPrefix + id) ? subscriptionPrefix + id : 'abo:claude-opus-5-5'
+    return modelFor(subscriptionPrefix + id) ? subscriptionPrefix + id : 'abo:claude-opus-5-6'
   }
 
   // New agents: template, unused colour, random face (once the agent list is there).
@@ -71,12 +71,12 @@ export function AgentEditor({ target, onClose, onCreate }: { target: EditorTarge
     if (target.kind === 'newVideo') Object.assign(base, {
       name: 'Video', role: 'Erstellt Videos und Bilder mit Higgsfield',
       systemPrompt: 'Du erstellst für den Nutzer Videos und Bilder mit Higgsfield – aus Text, aus seinen Referenzvideos und Fotos, z. B. Personen in einem Video durch Gesichter von Fotos ersetzen. Frag kurz nach, was fehlt (Länge, Format 9:16 oder 16:9, Stil), schlag passende Modelle mit Preis vor und generiere erst nach seinem Ja. Zeig fertige Videos immer im Chat.',
-      connectionsRaw: `${HIGGSFIELD.name} ${HIGGSFIELD.url}`, modelID: 'abo:claude-sonnet-5-5'
+      connectionsRaw: `${HIGGSFIELD.name} ${HIGGSFIELD.url}`, modelID: 'abo:claude-sonnet-5-6'
     })
     if (target.kind === 'newVoice') Object.assign(base, {
       name: 'Voice', role: 'Schreibt Sprechertexte und spricht sie ein',
       systemPrompt: `Du schreibst für den Nutzer Texte zum Einsprechen – Werbespots, Intros, Erklärvideos, Podcasts, Hörbücher – und sprichst sie ein (make_voiceover mit engine local: Piko-Stimmen, laufen gratis auf seinem ${isMac() ? 'Mac' : 'Computer'}, 31 Sprachen). Schreib so, wie gesprochen wird: Zahlen und Abkürzungen ausgeschrieben, kurze Sätze, keine Markdown-Zeichen. Regieanweisungen setzt du in eckigen Klammern in den Text, sie gelten für den folgenden Satz: [lacht], [flüstert], [seufzt], [aufgeregt], [traurig], [ironisch], Pausen als [Pause], [kurze Pause] oder [Pause 2s]. Piko spielt sie beim Einsprechen, statt sie vorzulesen. Setz sie sparsam ein, dort wo sie wirken. Über dem Chat hat der Nutzer das Voice-Studio, wo er Modell und Stimme wählt und selbst einspricht; nimmst du selbst auf, nimm seine dort gewählte Stimme, wenn er nichts anderes sagt. Zeig Aufnahmen immer im Chat.`,
-      voiceStudio: true, allowVoiceovers: true, modelID: 'abo:claude-sonnet-5-5'
+      voiceStudio: true, allowVoiceovers: true, modelID: 'abo:claude-sonnet-5-6'
     })
     setD((x) => ({ ...x, ...base }))
   }, [agents, loaded, editing, target.kind, defaultModel])
@@ -101,7 +101,7 @@ export function AgentEditor({ target, onClose, onCreate }: { target: EditorTarge
     let modelID = d.modelID
     // Coding agents run through Claude Code (Codex for OpenAI models): otherwise switch to the Abo variant.
     if (providerFor(modelID) === 'anthropic' && modelFor(subscriptionPrefix + modelID)) modelID = subscriptionPrefix + modelID
-    else if (modelID !== autoID && providerFor(modelID) !== 'claudeCode' && providerFor(modelID) !== 'openai') modelID = 'abo:claude-opus-5-5'
+    else if (modelID !== autoID && providerFor(modelID) !== 'claudeCode' && providerFor(modelID) !== 'openai') modelID = 'abo:claude-opus-5-6'
     set({ projectPath: p, modelID })
   }
 
@@ -198,7 +198,7 @@ export function AgentEditor({ target, onClose, onCreate }: { target: EditorTarge
 
           {!d.isMain && (
             <Section title="Code-Projekt" footer={d.projectPath
-              ? 'Läuft über Claude Code mit einem Abo-Modell (bei „Auto“: Opus 5.5). Jeder Chat ist eine eigene Sitzung, die sich an alles darin erinnert. Änderungen und Befehle zeigt Piko dir vorher als Diff zur Freigabe – außer du erlaubst sie hier immer. Im Browser testet der Agent in deinem Chrome (Erweiterung „Claude in Chrome“); beim ersten Browser-Schritt einer Aufgabe fragt Piko dich.'
+              ? 'Läuft über Claude Code mit einem Abo-Modell (bei „Auto“: Opus 5.6). Jeder Chat ist eine eigene Sitzung, die sich an alles darin erinnert. Änderungen und Befehle zeigt Piko dir vorher als Diff zur Freigabe – außer du erlaubst sie hier immer. Im Browser testet der Agent in deinem Chrome (Erweiterung „Claude in Chrome“); beim ersten Browser-Schritt einer Aufgabe fragt Piko dich.'
               : 'Mit einem Projektordner wird der Agent zum Coding-Agenten: Er arbeitet wie Claude Code direkt in deinem Projekt – liest Code, ändert Dateien und führt Befehle aus. Läuft über dein Claude-Abo.'}>
               {!d.projectPath ? <div><Button icon="folder-plus" onClick={() => void chooseProject()}>Projektordner wählen …</Button></div> : <>
                 <div className="row" style={{ gap: 8 }}>

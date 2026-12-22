@@ -10,6 +10,15 @@ export function Button({ kind = 'default', small, icon, children, className = ''
   return <button className={cls} {...rest}>{icon && <Icon name={icon} size={small ? 13 : 15} className={icon.startsWith('loader') ? 'spin' : undefined} />}{children}</button>
 }
 
+/** A turning ring: something is being worked on. */
+export const Spinner = ({ size = 16 }: { size?: number }): React.JSX.Element => <span className="spinner" style={{ width: size, height: size }} aria-hidden="true" />
+
+/** The ring with a line that says what Piko is doing; screen readers hear the line once. */
+export function Working({ children, detail, card }: { children: ReactNode; detail?: ReactNode; card?: boolean }): React.JSX.Element {
+  return <div className={`working ${card ? 'card' : ''}`}><Spinner size={card ? 22 : 16} />
+    <div className="col grow" style={{ gap: 2 }}><span role="status">{children}</span>{detail && <span className="muted figure">{detail}</span>}</div></div>
+}
+
 export function Toggle({ on, onChange, disabled, labelledBy, describedBy }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; labelledBy?: string; describedBy?: string }): React.JSX.Element {
   return <button role="switch" aria-checked={on} aria-labelledby={labelledBy} aria-describedby={describedBy} disabled={disabled} className={`toggle ${on ? 'on' : ''}`} onClick={() => onChange(!on)} style={{ padding: 0 }} />
 }

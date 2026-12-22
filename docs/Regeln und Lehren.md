@@ -26,3 +26,13 @@ Zurück: [[Piko]]
 - `scripts/cdp.mjs eval` führt den Ausdruck ein zweites Mal aus, wenn das Ergebnis `null` ist. Aktionen mit Wirkung (z. B. Modell hinzufügen) also mit `.then(() => 'ok')` abschließen.
 - Qwen3-TTS in Electron braucht das Hilfsprogramm in `resources/bin/darwin-arm64` (nicht im Git). Fehlt es, zeigen die Einstellungen einen Hinweis, Qwen-Proben schlagen fehl.
 - Eine Sprecherzeile nur aus Regieanweisungen (`[atmet aus] [leises Lachen]`) hat keinen Text. Früher brach die Stimme dort mit „keinen Ton erzeugt“ ab; jetzt gibt es eine stille Aufnahme. Geräusche wie Atmen oder Lachen kann keine der Stimmen wirklich sprechen.
+- **Agenten der Video-Shorts fehlen in `db.agents.list`:** Eine Ansicht, die ihre Rückfragen zeigen soll, bekommt sie sonst nie. Die Videoseite nimmt `crew` aus `shorts.video`.
+- **Skriptlänge ist nicht Videolänge:** Text geteilt durch Sprechtempo lässt Pausen und stumme Szenen weg. Der Import stellte ein 60-Sekunden-Skript deshalb auf „höchstens 60 s“, unter die TikTok-Grenze. Jetzt wird ein Viertel Reserve gerechnet.
+- **Piko Dev lädt nur die Oberfläche von selbst neu, nicht den Hauptprozess:** Nach neuen IPC-Kanälen oder geänderten Datenformaten sofort neu starten, sonst passen beide Hälften nicht zusammen.
+- **Untertitel und Sicherheitszone:** Maße stehen in `SAFE_ZONE_RULE` (`production.ts`). Eigene Einblendungen (`captions.ts`) müssen dazu passen, am besten mit eingezeichnetem Rahmen im Standbild prüfen.
+- **`folderRoot` mit frischem Ordner aufrufen:** Der erste Aufruf legt den Ordnernamen fest. Mit einer älteren Kopie des Datensatzes entsteht bei jedem Aufruf ein weiterer Ordner („Name 2“, „Name 3“). Danach neu aus der Datenbank lesen (siehe `shortsFolder`).
+- **Unsichtbares Chrome kann beim langen Rendern still sterben** (Bild 771 von 1.627). `three-kit/render.mjs` startet den Browser alle 400 Bilder neu und macht nach 45 s Stillstand beim fehlenden Bild weiter. Nach jedem Render die Bilder zählen.
+- **ElevenLabs kostenlos heißt: keine Einnahmen**, und „elevenlabs.io“ muss in den Titel. Der Prüfer meldet das als R4.
+- **ElevenLabs-Stimmensuche kennt nur kurze Sprachkürzel** (`en`, nicht `en-US`), sonst ist die Liste leer.
+- **Kurze Bildfehler sieht man erst bei 6 Bildern pro Sekunde.** Eine Übersicht mit 2 Bildern pro Sekunde reicht zur Abnahme nicht.
+- **Eine KI meldet eigene Abweichungen nicht zuverlässig.** Der Planer ersetzte einen Gag und meldete „keine Abweichung“. Solche Kontrollen macht ein zweites Modell (`planDeviations`).

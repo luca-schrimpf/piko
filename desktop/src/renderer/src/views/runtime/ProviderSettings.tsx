@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ClaudeCLIStatus, CodexCLIStatus } from '@shared/api/runtime'
-import { providerInfo } from '@shared/catalog'
+import { claudeCodeForAllModels, claudeCodeOlderThan, providerInfo } from '@shared/catalog'
 import { invoke, isWin } from '@/lib/api'
 import { Icon } from '@/components/Icon'
 import { Button } from '@/components/ui'
@@ -106,6 +106,10 @@ function ClaudeSection(): React.JSX.Element {
           <Button kind="primary" small disabled={!token.trim()} onClick={() => void saveToken(token)}>Sichern</Button>
         </div>
         {!status?.usesSubscription && !status?.hasToken && <CommandRow command="claude auth login --claudeai" />}
+        {claudeCodeOlderThan(status?.version ?? null, claudeCodeForAllModels) && <>
+          {warn('Opus 5.6 und Sonnet 5.6 brauchen ein neueres Claude Code. Bis dahin antwortet über das Abo die Version 5.5.')}
+          <CommandRow label="Aktualisieren" command="claude install latest" />
+        </>}
       </>}
       <div className="row" style={{ gap: 8 }}>
         <Button small disabled={checking} onClick={() => void check()}>{checking ? 'Prüfe …' : 'Status prüfen'}</Button>
