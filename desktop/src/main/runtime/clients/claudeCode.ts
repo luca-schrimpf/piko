@@ -2,7 +2,7 @@ import { mkdirSync, existsSync, writeFileSync, rmSync, mkdtempSync } from 'node:
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import type { Effort } from '@shared/models'
-import { apiModelID } from '@shared/catalog'
+import { apiModelID, claudeCodeModel } from '@shared/catalog'
 import { home, isWin, run, which } from '../../platform'
 import { claudeEnv, claudeExecutable } from '../../library/connections'
 import { APIError, Cancelled, emptyEnd, EventQueue, type StreamEvent, type Turn } from '../types'
@@ -61,11 +61,20 @@ export async function loginStatus(): Promise<LoginStatus | null> {
   } catch { return null }
 }
 
+/** The last answer, so not every message asks again. */
+let known: { exe: string; at: number; version: Promise<string | null> } | null = null
+
 export async function version(): Promise<string | null> {
   const exe = claudePath()
   if (!exe) return null
-  try { return (await run(exe, ['--version'], { timeoutMs: 15_000 })).stdout.trim().split('\n')[0] || null } catch { return null }
+  const asked = run(exe, ['--version'], { timeoutMs: 15_000 }).then((r) => r.stdout.trim().split('\n')[0] || null, () => null)
+  known = { exe, at: Date.now(), version: asked }
+  return asked
 }
+
+/** The version, asked at most every ten minutes: an update of Claude Code counts soon after. */
+const knownVersion = (exe: string): Promise<string | null> =>
+  known && known.exe === exe && Date.now() - known.at < 600_000 ? known.version : version()
 
 function textOf(t: Turn): string {
   if (!t.images.length) return t.text
@@ -99,6 +108,8 @@ export interface CodingSession {
 
 export interface ClaudeCodeRequest {
   model: string; system: string; turns: Turn[]; agentName: string; effort: Effort; workspace: string; webSearch: boolean
+  /** Only the web, no files: foreign pages must not be able to make it read the user's documents. */
+  webOnly?: boolean
   /** `--mcp-config` JSON (Piko's bridge plus outside connections). */
   mcpConfig: string | null
   /** Names of the MCP servers in that config (for --allowedTools). */
@@ -127,10 +138,10 @@ export function stream(r: ClaudeCodeRequest): AsyncIterable<StreamEvent> {
   const tmp = mkdtempSync(join(tmpdir(), 'piko-cc-'))
   const file = (name: string, content: string): string => { const p = join(tmp, name); writeFileSync(p, content, 'utf8'); return p }
 
-  const tools = ['Read', 'Glob', 'Grep', ...(r.webSearch ? ['WebSearch', 'WebFetch'] : [])]
+  const tools = [...(r.webOnly ? [] : ['Read', 'Glob', 'Grep']), ...(r.webSearch ? ['WebSearch', 'WebFetch'] : [])]
   const allowed = [...tools, ...r.servers.map((s) => `mcp__${s}`)]
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-    '--model', apiModelID(r.model), '--strict-mcp-config', '--disable-slash-commands']
+    '--strict-mcp-config', '--disable-slash-commands']
   const c = r.coding
   if (c) {
     const readOnly = ['Read', 'Glob', 'Grep', 'LS', 'TodoWrite', ...(r.webSearch ? ['WebSearch', 'WebFetch'] : [])]
@@ -244,13 +255,16 @@ export function stream(r: ClaudeCodeRequest): AsyncIterable<StreamEvent> {
   }
 
   const text = c?.resume ? textOf(r.turns[r.turns.length - 1] ?? { role: 'user', text: '', images: [] }) : promptFrom(r.turns, r.agentName)
-  run(exe, args, {
-    cwd: c?.project ?? r.workspace, env, input: text, signal: r.signal,
-    onStdout: (chunk) => {
-      buffer += chunk
-      let nl: number
-      while ((nl = buffer.indexOf('\n')) >= 0) { const line = buffer.slice(0, nl); buffer = buffer.slice(nl + 1); handle(line) }
-    }
+  knownVersion(exe).then((v) => {
+    if (r.signal?.aborted) throw new Cancelled()
+    return run(exe, [...args, '--model', claudeCodeModel(apiModelID(r.model), v)], {
+      cwd: c?.project ?? r.workspace, env, input: text, signal: r.signal,
+      onStdout: (chunk) => {
+        buffer += chunk
+        let nl: number
+        while ((nl = buffer.indexOf('\n')) >= 0) { const line = buffer.slice(0, nl); buffer = buffer.slice(nl + 1); handle(line) }
+      }
+    })
   }).then((res) => {
     if (buffer) { handle(buffer); buffer = '' }
     if (!done) {
@@ -260,7 +274,7 @@ export function stream(r: ClaudeCodeRequest): AsyncIterable<StreamEvent> {
       q.finish(new APIError(reason ? friendly(reason.slice(-300)) : `Claude Code hat ohne Antwort aufgehört (Code ${res.code}).`))
     }
   }, (e: Error) => {
-    if (!done) { done = true; q.finish(new APIError(`Claude Code konnte nicht starten: ${e.message}`)) }
+    if (!done) { done = true; q.finish(e instanceof Cancelled ? e : new APIError(`Claude Code konnte nicht starten: ${e.message}`)) }
   }).finally(() => { try { rmSync(tmp, { recursive: true, force: true }) } catch { /* temp */ } })
   return q
 }

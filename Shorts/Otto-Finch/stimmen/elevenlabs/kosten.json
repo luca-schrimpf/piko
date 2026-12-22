@@ -1,0 +1,202 @@
+[
+ {
+  "id": "01",
+  "nehmen": 1,
+  "figur": "otto",
+  "stimme": "VALF - Child, Young, Playful & Sarcastic",
+  "text": "[smug] Finch and I just sold our daycare. For twelve bucks. [proud] And a chicken nugget.",
+  "credits": 89,
+  "datei": "01-1.mp3",
+  "zeit": "2026-12-22T01:57:47.420Z"
+ },
+ {
+  "id": "02",
+  "nehmen": 1,
+  "figur": "finch",
+  "stimme": "Moxy Mouse",
+  "text": "[shocked] You ATE the deposit?!",
+  "credits": 31,
+  "datei": "02-1.mp3",
+  "zeit": "2026-12-22T01:58:18.031Z"
+ },
+ {
+  "id": "03",
+  "nehmen": 1,
+  "figur": "otto",
+  "stimme": "VALF - Child, Young, Playful & Sarcastic",
+  "text": "[fast] Mom gets here in ten minutes. [smug] And the new owner's already made a few changes.",
+  "credits": 91,
+  "datei": "03-1.mp3",
+  "zeit": "2026-12-22T01:58:18.036Z"
+ },
+ {
+  "id": "04",
+  "nehmen": 1,
+  "figur": "finch",
+  "stimme": "Moxy Mouse",
+  "text": "[panicked] He fired the TEACHER!",
+  "credits": 32,
+  "datei": "04-1.mp3",
+  "zeit": "2026-12-22T01:58:18.037Z"
+ },
+ {
+  "id": "05",
+  "nehmen": 1,
+  "figur": "otto",
+  "stimme": "VALF - Child, Young, Playful & Sarcastic",
+  "text": "[deadpan] He's four. He wanted someone with more experience.",
+  "credits": 60,
+  "datei": "05-1.mp3",
+  "zeit": "2026-12-22T01:58:18.038Z"
+ },
+ {
+  "id": "06",
+  "nehmen": 1,
+  "figur": "otto",
+  "stimme": "VALF - Child, Young, Playful & Sarcastic",
+  "text": "He hired a bear. Nap time starts at nine. [deadpan] Ends on Thursday.",
+  "credits": 69,
+  "datei": "06-1.mp3",
+  "zeit": "2026-12-22T01:58:38.277Z"
+ },
+ {
+  "id": "07",
+  "nehmen": 1,
+  "figur": "finch",
+  "stimme": "Moxy Mouse",
+  "text": "[gasps] Wait! We can buy it BACK!",
+  "credits": 33,
+  "datei": "07-1.mp3",
+  "zeit": "2026-12-22T01:58:38.281Z"
+ },
+ {
+  "id": "08",
+  "nehmen": 1,
+  "figur": "otto",
+  "stimme": "VALF - Child, Young, Playful & Sarcastic",
+  "text": "[breathless, fast] We had thirty seconds. I grabbed the cash. [confused] Finch grabbed the bear.",
+  "credits": 96,
+  "datei": "08-1.mp3",
+  "zeit": "2026-12-22T01:58:38.283Z"
+ },
+ {
+  "id": "09",
+  "nehmen": 1,
+  "figur": "finch",
+  "stimme": "Moxy Mouse",
+  "text": "[serious] He's our lawyer.",
+  "credits": 26,
+  "datei": "09-1.mp3",
+  "zeit": "2026-12-22T01:58:38.284Z"
+ },
+ {
+  "id": "10",
+  "nehmen": 1,
+  "figur": "otto",
+  "stimme": "VALF - Child, Young, Playful & Sarcastic",
+  "text": "[relieved] He took the money. We got the keys. [sighs] We were safe.",
+  "credits": 68,
+  "datei": "10-1.mp3",
+  "zeit": "2026-12-22T01:58:57.655Z"
+ },
+ {
+  "id": "11",
+  "nehmen": 1,
+  "figur": "buyer",
+  "stimme": "Teddy Twinkle - Cute Cartoon Boy",
+  "text": "[flat, slowly] Where's my nugget?",
+  "credits": 33,
+  "datei": "11-1.mp3",
+  "zeit": "2026-12-22T01:58:57.659Z"
+ },
+ {
+  "id": "12",
+  "nehmen": 1,
+  "figur": "otto",
+  "stimme": "VALF - Child, Young, Playful & Sarcastic",
+  "text": "[sheepish] So... we agreed on a payment plan.",
+  "credits": 45,
+  "datei": "12-1.mp3",
+  "zeit": "2026-12-22T01:58:57.661Z"
+ },
+ {
+  "id": "13",
+  "nehmen": 1,
+  "figur": "mom",
+  "stimme": "Ash",
+  "text": "[warmly, puzzled] Sweetie, why are you wearing a hairnet?",
+  "credits": 57,
+  "datei": "13-1.mp3",
+  "zeit": "2026-12-22T01:58:57.662Z"
+ },
+ {
+  "id": "14",
+  "nehmen": 1,
+  "figur": "otto",
+  "stimme": "VALF - Child, Young, Playful & Sarcastic",
+  "text": "[defeated] I work here now.",
+  "credits": 27,
+  "datei": "14-1.mp3",
+  "zeit": "2026-12-22T01:59:17.357Z"
+ },
+ {
+  "id": "15",
+  "nehmen": 1,
+  "figur": "finch",
+  "stimme": "Moxy Mouse",
+  "text": "[deadpan] Two hundred nuggets to go.",
+  "credits": 36,
+  "datei": "15-1.mp3",
+  "zeit": "2026-12-22T01:59:17.361Z"
+ },
+ {
+  "id": "05",
+  "nehmen": 2,
+  "figur": "otto",
+  "stimme": "VALF - Child, Young, Playful & Sarcastic",
+  "text": "[childlike voice, dry] He's four. He wanted someone with more experience.",
+  "credits": 73,
+  "datei": "05-2.mp3",
+  "zeit": "2026-12-22T02:00:46.928Z"
+ },
+ {
+  "id": "09",
+  "nehmen": 2,
+  "figur": "finch",
+  "stimme": "Moxy Mouse",
+  "text": "[high voice, very serious] He's our LAWYER.",
+  "credits": 43,
+  "datei": "09-2.mp3",
+  "zeit": "2026-12-22T02:00:46.937Z"
+ },
+ {
+  "id": "12",
+  "nehmen": 2,
+  "figur": "otto",
+  "stimme": "VALF - Child, Young, Playful & Sarcastic",
+  "text": "[childlike voice, sheepish] So... we agreed on a payment plan.",
+  "credits": 62,
+  "datei": "12-2.mp3",
+  "zeit": "2026-12-22T02:00:46.939Z"
+ },
+ {
+  "id": "14",
+  "nehmen": 2,
+  "figur": "otto",
+  "stimme": "VALF - Child, Young, Playful & Sarcastic",
+  "text": "[childlike voice, sulking] I work here now.",
+  "credits": 43,
+  "datei": "14-2.mp3",
+  "zeit": "2026-12-22T02:00:46.940Z"
+ },
+ {
+  "id": "15",
+  "nehmen": 2,
+  "figur": "finch",
+  "stimme": "Moxy Mouse",
+  "text": "[high voice, annoyed] Two hundred nuggets to go.",
+  "credits": 48,
+  "datei": "15-2.mp3",
+  "zeit": "2026-12-22T02:01:02.960Z"
+ }
+]

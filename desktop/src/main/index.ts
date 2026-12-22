@@ -13,6 +13,7 @@ import { startRuntime } from './runtime'
 import { startShell } from './shell'
 import { startVoice } from './voice'
 import { startVideo } from './video'
+import { startShorts } from './shorts'
 import { startLibrary } from './library'
 import { startDelivery } from './delivery'
 
@@ -83,7 +84,7 @@ if (!devLauncher) void app.whenReady().then(() => {
   registerSecrets()
   handleFileScheme()
   registerApp()
-  for (const [name, start] of [['runtime', startRuntime], ['shell', startShell], ['voice', startVoice], ['video', startVideo], ['library', startLibrary], ['delivery', startDelivery]] as const) {
+  for (const [name, start] of [['runtime', startRuntime], ['shell', startShell], ['voice', startVoice], ['video', startVideo], ['shorts', startShorts], ['library', startLibrary], ['delivery', startDelivery]] as const) {
     try { start() } catch (e) { console.error(`[${name}] start failed`, e) }
   }
   const w = mainWindow()

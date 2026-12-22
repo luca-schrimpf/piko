@@ -27,6 +27,8 @@ export async function transcribe(audioPath: string, opts: { language?: string; s
 /** Any audio file as 16 kHz mono samples (video: subtitle timing). */
 export { decodeAudio } from './listen'
 export { requireLocalVoice } from './local'
+export { ELEVEN_MISSING, elevenAccess, elevenTakes, knownTier } from './eleven'
+export { convert } from './audio'
 export { supportsVoiceReference } from './library'
 export { confirmVoiceReference, projectVoiceReference } from './reference'
 export { previewVoice } from './preview'

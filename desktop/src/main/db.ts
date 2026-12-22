@@ -57,6 +57,15 @@ export const folders = {
 
 // MARK: - Agents
 
+const isChannel = (f: AgentFolder): boolean => f.kind === 'shorts'
+/** The folders of the sidebar. Channel profiles live only under "Video-Shorts". */
+export const teamFolders = (): AgentFolder[] => folders.list().filter((f) => !isChannel(f))
+/** The agents a user or another agent can pick: not those of channel profiles, unless you belong to the same one. */
+export function teamAgents(from?: Agent): Agent[] {
+  const channels = new Set(folders.list().filter(isChannel).map((f) => f.id))
+  return agents.list().filter((a) => !a.folderId || !channels.has(a.folderId) || a.folderId === from?.folderId)
+}
+
 export const agents = {
   list: (): Agent[] => db.prepare('SELECT data FROM agents ORDER BY sort').all().map(parse<Agent>),
   get: (id: string): Agent | null => { const r = db.prepare('SELECT data FROM agents WHERE id = ?').get(id); return r ? parse(r) : null },
@@ -149,12 +158,12 @@ export const settings = {
 }
 
 export function registerDatabase(): void {
-  handle('db.agents.list', () => agents.list())
+  handle('db.agents.list', () => teamAgents())
   handle('db.agents.get', (id) => agents.get(id))
   handle('db.agents.put', (a) => agents.put(a))
   handle('db.agents.patch', (id, p) => agents.patch(id, p))
   handle('db.agents.spentThisMonth', (id) => agents.spentThisMonth(id))
-  handle('db.folders.list', () => folders.list())
+  handle('db.folders.list', () => teamFolders())
   handle('db.folders.put', (f) => folders.put(f))
   handle('db.folders.patch', (id, p) => folders.patch(id, p))
   handle('db.chats.list', (id) => chats.list(id))

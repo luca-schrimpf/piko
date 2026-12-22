@@ -1,0 +1,39 @@
+{
+  "modell": "eleven_v4",
+  "grenze": 1200,
+  "stimmen": {
+    "otto": {
+      "id": "loY1uopAz31XyhAEhNSa",
+      "name": "VALF - Child, Young, Playful & Sarcastic"
+    },
+    "finch": {
+      "id": "mdzEgLpu0FjTwYs5oot0",
+      "name": "Moxy Mouse"
+    },
+    "buyer": {
+      "id": "XjGYkUkzth8BPs29fmcV",
+      "name": "Teddy Twinkle - Cute Cartoon Boy"
+    },
+    "mom": {
+      "id": "YFyXBsDWeABIZc7sV26r",
+      "name": "Ash"
+    }
+  },
+  "text": {
+    "01": "[smug] Finch and I just sold our daycare. For twelve bucks. [proud] And a chicken nugget.",
+    "02": "[shocked] You ATE the deposit?!",
+    "03": "[fast] Mom gets here in ten minutes. [smug] And the new owner's already made a few changes.",
+    "04": "[panicked] He fired the TEACHER!",
+    "05": "[childlike voice, dry] He's four. He wanted someone with more experience.",
+    "06": "He hired a bear. Nap time starts at nine. [deadpan] Ends on Thursday.",
+    "07": "[gasps] Wait! We can buy it BACK!",
+    "08": "[breathless, fast] We had thirty seconds. I grabbed the cash. [confused] Finch grabbed the bear.",
+    "09": "[high voice, very serious] He's our LAWYER.",
+    "10": "[relieved] He took the money. We got the keys. [sighs] We were safe.",
+    "11": "[flat, slowly] Where's my nugget?",
+    "12": "[childlike voice, sheepish] So... we agreed on a payment plan.",
+    "13": "[warmly, puzzled] Sweetie, why are you wearing a hairnet?",
+    "14": "[childlike voice, sulking] I work here now.",
+    "15": "[high voice, annoyed] Two hundred nuggets to go."
+  }
+}

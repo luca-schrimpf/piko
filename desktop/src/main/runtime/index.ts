@@ -5,7 +5,7 @@ import type { Agent } from '@shared/models'
 import { isCoder, newChat, newMessage } from '@shared/models'
 import type { ClaudeCLIStatus, CodexCLIStatus, ContextInfo } from '@shared/api/runtime'
 import { contextWindowFor, providerFor, resolveModel } from '@shared/catalog'
-import { agents, chats, settings } from '../db'
+import { agents, chats, settings, teamAgents } from '../db'
 import { handle } from '../ipc'
 import { getSecret, setSecret } from '../secrets'
 import { registerTools } from '../tools/registry'
@@ -202,6 +202,6 @@ export function startRuntime(): void {
   })
   handle('runtime.codexStatus', () => codexStatus())
   handle('runtime.testKey', (provider, key) => (provider === 'anthropic' ? anthropic.testKey(key.trim()) : openai.testKey(key.trim())))
-  handle('runtime.mentionable', (agentId) => agents.list().filter((a) => a.id !== agentId && !a.isMain)
+  handle('runtime.mentionable', (agentId) => teamAgents(agents.get(agentId) ?? undefined).filter((a) => a.id !== agentId && !a.isMain)
     .map((a) => ({ id: a.id, name: a.name, colorHex: a.colorHex, face: a.face, role: a.role })))
 }

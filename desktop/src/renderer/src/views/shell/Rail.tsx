@@ -10,6 +10,7 @@ import { useLive } from './live'
 
 const sections: { id: string; title: string; icon: string }[] = [
   { id: 'chats', title: 'Chats', icon: 'messages-square' },
+  { id: 'shorts', title: 'Video-Shorts', icon: 'clapperboard' },
   { id: 'knowledge', title: 'Dateien & Wissen', icon: 'folder' },
   { id: 'skills', title: 'Skills', icon: 'puzzle' },
   { id: 'connections', title: 'Verbindungen', icon: 'waypoints' },

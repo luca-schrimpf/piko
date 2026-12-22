@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { basename, extname, join } from 'node:path'
 import type { PhoneInboxStatus } from '@shared/api/library'
 import { newChat, newMessage, type Agent } from '@shared/models'
-import { agents as agentsTable, chats as chatsTable, folders as foldersTable, messages as messagesTable, settings } from '../db'
+import { agents as agentsTable, chats as chatsTable, messages as messagesTable, settings, teamFolders } from '../db'
 import { broadcast } from '../ipc'
 import { home, isMac, run, which } from '../platform'
 import { watchVideo } from '../video/watch'
@@ -110,7 +110,7 @@ function download(file: string): void {
 
 /** Rewrites Ordner.txt only when the folders changed, so iCloud doesn't sync it every 15 seconds. */
 function writeFolderList(): void {
-  const text = [NO_FOLDER, ...foldersTable.list().map((f) => f.name)].join('\n') + '\n'
+  const text = [NO_FOLDER, ...teamFolders().map((f) => f.name)].join('\n') + '\n'
   let old: string | null = null
   try { old = readFileSync(folderList(), 'utf8') } catch { /* none */ }
   if (old !== text) try { writeFileSync(folderList(), text, 'utf8') } catch { /* iCloud busy */ }
@@ -193,7 +193,7 @@ async function processFile(file: string): Promise<void> {
 
   // Where it goes: the folder's shared knowledge, or the main agent's own.
   const folder = !job.folder || job.folder === NO_FOLDER ? null
-    : foldersTable.list().find((f) => f.name.toLocaleLowerCase('de') === job.folder.toLocaleLowerCase('de')) ?? null
+    : teamFolders().find((f) => f.name.toLocaleLowerCase('de') === job.folder.toLocaleLowerCase('de')) ?? null
   const agent = folder ? (agentsTable.list().filter((a) => a.folderId === folder.id).sort((a, b) => a.sortIndex - b.sortIndex)[0] ?? main) : main
   let workspace: Workspace, place: string
   if (folder) {

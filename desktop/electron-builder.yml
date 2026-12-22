@@ -14,6 +14,8 @@ asarUnpack:
 extraResources:
   - from: resources/video-styles
     to: video-styles
+  - from: resources/three-kit
+    to: three-kit
   - from: resources/icon.png
     to: icon.png
 npmRebuild: false

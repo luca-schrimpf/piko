@@ -1,9 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { newFolder, type Agent, type AgentFolder } from '@shared/models'
-import { TIKTOK_LEAD_NAME } from '@shared/api/video'
 import { Icon } from '@/components/Icon'
 import { Orb, orbSeed, presenceOf, type OrbMood } from '@/components/Orb'
-import { Button, Modal } from '@/components/ui'
 import { invoke, useEvent, useQuery } from '@/lib/api'
 import { FolderKnowledgeSheet } from '../library/KnowledgeView'
 import { openTikTokSettings, showTikTokHome } from '../video/bits'
@@ -14,7 +12,7 @@ import { moodOf, useHandoffs, useLive, type Flight } from './live'
 // AgentListView.swift: search, the "+" menu, Piko on top, folders (collapsible, context menu), unassigned agents.
 // Agents can be dragged into folders and reordered; tasks fly between orbs when agents hand work to each other.
 
-export function AgentList({ selectedAgentId, onSelect }: { selectedAgentId: string | null; onSelect: (id: string) => void }): React.JSX.Element {
+export function AgentList({ selectedAgentId, onSelect, onNewChannel }: { selectedAgentId: string | null; onSelect: (id: string) => void; /** Channels live in their own section. */ onNewChannel: () => void }): React.JSX.Element {
   const agents = useQuery(() => invoke('db.agents.list'), ['agents']) ?? []
   const folders = useQuery(() => invoke('db.folders.list'), ['folders']) ?? []
   const previews = usePreviews()
@@ -28,7 +26,6 @@ export function AgentList({ selectedAgentId, onSelect }: { selectedAgentId: stri
   const [knowledgeOf, setKnowledgeOf] = useState<string | null>(null)
   const [toDelete, setToDelete] = useState<Agent | null>(null)
   const [folderToDelete, setFolderToDelete] = useState<AgentFolder | null>(null)
-  const [newTikTok, setNewTikTok] = useState(false)
   const [dragId, setDragId] = useState<string | null>(null)
   const [dropAt, setDropAt] = useState<string | null>(null)
   const { menu, openAt, openBelow } = useMenu()
@@ -77,7 +74,7 @@ export function AgentList({ selectedAgentId, onSelect }: { selectedAgentId: stri
     { label: 'Neuer Agent …', icon: 'plus', onClick: () => setEditor({ kind: 'new' }) },
     { label: 'Neuer Video-Agent …', icon: 'film', onClick: () => setEditor({ kind: 'newVideo' }) },
     { label: 'Neuer Voice-Agent …', icon: 'audio-lines', onClick: () => setEditor({ kind: 'newVoice' }) },
-    { label: 'Neues TikTok-Projekt …', icon: 'clapperboard', onClick: () => setNewTikTok(true) },
+    { label: 'Neuer Video-Kanal …', icon: 'clapperboard', onClick: onNewChannel },
     { label: 'Neuer Ordner …', icon: 'folder-plus', onClick: () => setNewFolderOpen(true) }
   ]
 
@@ -131,7 +128,7 @@ export function AgentList({ selectedAgentId, onSelect }: { selectedAgentId: stri
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Suchen"
             style={{ flex: 1, minWidth: 0, background: 'transparent', border: 'none', outline: 'none', fontSize: 14 }} />
         </label>
-        <button className="raised no-drag" title="Neuer Agent, Ordner oder TikTok-Projekt" onClick={(e) => openBelow(e.currentTarget, plusItems)}
+        <button className="raised no-drag" title="Neuer Agent, Ordner oder Video-Kanal" onClick={(e) => openBelow(e.currentTarget, plusItems)}
           style={{ width: 32, height: 32, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
           <Icon name="plus" size={16} />
         </button>
@@ -193,7 +190,6 @@ export function AgentList({ selectedAgentId, onSelect }: { selectedAgentId: stri
             void invoke('db.folders.delete', folderToDelete.id)
           }} />
       })()}
-      {newTikTok && <NewTikTokProject onClose={() => setNewTikTok(false)} onCreated={(id) => onSelect(id)} />}
     </div>
   )
 }
@@ -312,38 +308,4 @@ function HandoffFlight({ flight, anchors, container }: { flight: Flight; anchors
       }} />
     )}
   </>
-}
-
-// MARK: - New TikTok project (NewTikTokProjectSheet)
-
-function NewTikTokProject({ onClose, onCreated }: { onClose: () => void; onCreated: (leadId: string) => void }): React.JSX.Element {
-  const [name, setName] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
-  const trimmed = name.trim()
-  const create = async (): Promise<void> => {
-    if (!trimmed || busy) return
-    setBusy(true)
-    try { const id = await invoke('video.tiktok.create', trimmed); onCreated(id); onClose() } catch (e) { setProblem(String((e as Error).message ?? e)); setBusy(false) }
-  }
-  return (
-    <Modal onClose={onClose} width={440}>
-      <div className="col" style={{ gap: 20, padding: 4 }}>
-        <div className="col" style={{ gap: 6 }}>
-          <div className="display" style={{ fontSize: 20 }}>Neues TikTok-Projekt</div>
-          <div className="secondary">Piko legt dafür einen eigenen Ordner an, mit „{TIKTOK_LEAD_NAME}“ als Hauptagent, der sich um das Projekt kümmert.</div>
-        </div>
-        <label className="col" style={{ gap: 6 }}>
-          <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>Projektname</span>
-          <input className="field" autoFocus style={{ height: 40, fontSize: 15 }} placeholder="z. B. Fakten in 30 Sekunden" value={name}
-            onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void create() }} />
-        </label>
-        {problem && <div style={{ color: 'var(--error)', fontSize: 12 }}>{problem}</div>}
-        <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <Button onClick={onClose}>Abbrechen</Button>
-          <Button kind="primary" disabled={!trimmed || busy} onClick={() => void create()}>Projekt anlegen</Button>
-        </div>
-      </div>
-    </Modal>
-  )
 }

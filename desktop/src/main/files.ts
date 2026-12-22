@@ -26,8 +26,8 @@ export function registerFileScheme(): void {
 export function fileURL(path: string): string {
   const normal = path.replace(/\\/g, '/')
   const url = `${FILE_SCHEME}://local/${encodeURIComponent(normal.startsWith('/') ? normal.slice(1) : normal)}`
-  if (!fileType(path).startsWith('video/')) return url
-  // Feedback renders replace an MP4 under the same name. Chromium must open the new byte ranges under a new URL.
+  if (!/^(video|audio)\//.test(fileType(path))) return url
+  // Feedback renders and new takes replace a file under the same name. Chromium must open the new byte ranges under a new URL.
   try { return `${url}?v=${revision(statSync(path))}` } catch { return url }
 }
 

@@ -178,3 +178,12 @@ export function PaneHeader({ orb, title, subtitle, subtitleColor, children }: { 
     </div>
   )
 }
+
+/** A selectable card with the accent border when chosen (radius of a card, like Swift's cards). */
+export function SelectCard({ selected, onClick, children, className = '', disabled }: { selected: boolean; onClick: () => void; children: ReactNode; className?: string; disabled?: boolean }): React.JSX.Element {
+  return <div role="button" tabIndex={disabled ? -1 : 0} aria-pressed={selected} aria-disabled={disabled}
+    className={`tiktok-select ${selected ? 'on' : ''} ${disabled ? 'off' : ''} ${className}`}
+    onClick={() => { if (!disabled) onClick() }} onKeyDown={(e) => { if (!disabled && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick() } }}>
+    {children}
+  </div>
+}

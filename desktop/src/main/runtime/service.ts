@@ -73,14 +73,14 @@ interface Way { kind: 'api' | 'abo' | 'openai'; model: string }
 
 /** The ways to answer, in order: the Claude subscription first (if it has room), then the API keys. */
 function waysFor(modelID?: string, prefer?: 'api' | 'abo'): Way[] {
-  const id = modelID || 'claude-sonnet-5-5'
+  const id = modelID || 'claude-sonnet-5-6'
   const provider = modelFor(id) ? providerFor(id) : 'anthropic'
   const claudeID = apiModelID(id)
   const ways: Way[] = []
   if (provider === 'openai') {
     if (getSecret('openai')) ways.push({ kind: 'openai', model: id })
     // No OpenAI key: a Claude model of about the same size does it.
-    const fallback = 'claude-sonnet-5-5'
+    const fallback = 'claude-sonnet-5-6'
     if (claudeCode.isInstalled()) ways.push({ kind: 'abo', model: subscriptionPrefix + fallback })
     if (getSecret('anthropic')) ways.push({ kind: 'api', model: fallback })
     return ways
@@ -95,7 +95,8 @@ function waysFor(modelID?: string, prefer?: 'api' | 'abo'): Way[] {
 const helperDir = (): string => { const d = join(app.getPath('userData'), 'Helfer'); mkdirSync(d, { recursive: true }); return d }
 
 /** One plain model call without a chat (helpers: titles, summaries, dictation cleanup, TikTok scripts). */
-export async function complete(req: { system?: string; prompt: string; modelID?: string; maxTokens?: number; images?: string[]; signal?: AbortSignal; prefer?: 'api' | 'abo' }): Promise<string> {
+export async function complete(req: { system?: string; prompt: string; modelID?: string; maxTokens?: number; images?: string[]; signal?: AbortSignal; prefer?: 'api' | 'abo'; /** May search and read the web. */ web?: boolean }): Promise<string> {
+  const web = req.web ?? false
   const ways = waysFor(req.modelID, req.prefer)
   if (!ways.length) throw new Error('Kein KI-Anbieter eingerichtet. Hinterlege in den Einstellungen einen API-Key oder melde Claude Code mit deinem Abo an.')
   const turns: Turn[] = [{ role: 'user', text: req.prompt, images: req.images ?? [] }]
@@ -107,14 +108,14 @@ export async function complete(req: { system?: string; prompt: string; modelID?:
       let events: AsyncIterable<StreamEvent>
       if (w.kind === 'api') {
         events = anthropic.stream({ apiKey: getSecret('anthropic')!.trim(), model: w.model, system, messages: anthropic.messagesFrom(turns), effort: 'standard',
-          tools: [], webSearch: false, container: null, signal: req.signal, maxTokens: req.maxTokens ?? 8000 })
+          tools: [], webSearch: web, container: null, signal: req.signal, maxTokens: req.maxTokens ?? 8000 })
       } else if (w.kind === 'openai') {
         events = openai.stream({ apiKey: getSecret('openai')!.trim(), model: w.model, system, input: openai.inputFrom(turns), effort: 'standard',
-          tools: [], webSearch: false, signal: req.signal, maxTokens: req.maxTokens ?? 8000 })
+          tools: [], webSearch: web, signal: req.signal, maxTokens: req.maxTokens ?? 8000 })
       } else {
         // Claude Code reads attached pictures from their files.
         const dirs = [...new Set((req.images ?? []).map((p) => dirname(p)))]
-        events = claudeCode.stream({ model: w.model, system, turns, agentName: 'Piko', effort: 'standard', workspace: helperDir(), webSearch: false,
+        events = claudeCode.stream({ model: w.model, system, turns, agentName: 'Piko', effort: 'standard', workspace: helperDir(), webSearch: web, webOnly: web && !req.images?.length,
           mcpConfig: null, servers: [], coding: null, extraDirs: dirs, signal: req.signal })
       }
       let text = ''

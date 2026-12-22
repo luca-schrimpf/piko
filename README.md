@@ -2,7 +2,7 @@
 
 **Dein Team aus KI-Agenten – als Desktop-App für macOS und Windows.**
 
-![Version](https://img.shields.io/badge/Version-0.1.4-f59e0b)
+![Version](https://img.shields.io/badge/Version-0.1.5-f59e0b)
 ![Plattform](https://img.shields.io/badge/Plattform-macOS%20%7C%20Windows-1f2937)
 ![Stack](https://img.shields.io/badge/Electron-45%20%7C%20React%2019%20%7C%20TypeScript-3b82f6)
 

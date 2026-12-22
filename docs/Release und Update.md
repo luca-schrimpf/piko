@@ -13,4 +13,4 @@ Zurück: [[Piko]]
 
 **Offen:** privates Repo → Kollegen brauchen Zugriff oder `githubUpdateToken`; Empfehlung ein öffentliches Releases-Repo. Windows unsigniert (SmartScreen-Warnung), Mac braucht Developer-ID für Auto-Update.
 
-**Aktuelle Version:** 0.1.4 (`desktop/package.json`).
+**Aktuelle Version:** 0.1.5 (`desktop/package.json`).

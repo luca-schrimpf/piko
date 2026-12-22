@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { isMac, isWin, run, which } from '../platform'
 import { bars as barsOf, decodeWav, encodeWav } from './wav'
@@ -143,7 +143,9 @@ async function pcm8k(path: string): Promise<Float32Array | null> {
 const infoCache = new Map<string, { bars: number[]; duration: number }>()
 
 export async function audioInfo(path: string, count: number): Promise<{ bars: number[]; duration: number }> {
-  const key = `${path}|${count}`
+  // A new take replaces the file under the same name.
+  const stat = statSync(path, { throwIfNoEntry: false })
+  const key = `${path}|${count}|${stat?.size}|${stat?.mtimeMs}`
   const hit = infoCache.get(key)
   if (hit) return hit
   const samples = await pcm8k(path)

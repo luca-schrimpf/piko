@@ -58,18 +58,20 @@ const mk = (provider: Provider) => (r: Row): AIModel => ({
   longPrompt: r[12] ? { threshold: r[12][0], input: r[12][1], output: r[12][2], cacheRead: r[12][3] } : undefined
 })
 
-// Claude prices as of Nov 2026 (Anthropic first-party API). Newest version of each line comes first.
+// Claude prices as of Dec 2026 (Anthropic first-party API). Newest version of each line comes first.
 export const claudeAPI: AIModel[] = ([
   ['claude-fable-5-2', 'Fable', '5.2', 'Am stärksten. Für schwere, lange Aufgaben.', '#B48CFF', 5, 2, 1, 8, 40, 0.2, 1_000_000],
   ['claude-fable-5-1', 'Fable', '5.1', 'Vorgänger von Fable 5.2, teurer.', '#B48CFF', 5, 2, 1, 10, 50, 1.0, 1_000_000],
   ['claude-fable-5', 'Fable', '5', 'Erstes Fable-Modell.', '#B48CFF', 5, 2, 1, 10, 50, 1.0, 1_000_000],
-  ['claude-opus-5-5', 'Opus', '5.5', 'Stark und gründlich.', '#6FA8FF', 4, 3, 2, 4, 20, 0.2, 1_000_000],
-  ['claude-opus-5', 'Opus', '5', 'Vorgänger von Opus 5.5.', '#6FA8FF', 4, 3, 2, 5, 25, 0.5, 1_000_000],
+  ['claude-opus-5-6', 'Opus', '5.6', 'Stark und gründlich.', '#6FA8FF', 4, 3, 2, 4, 20, 0.2, 1_000_000],
+  ['claude-opus-5-5', 'Opus', '5.5', 'Vorgänger von Opus 5.6, gleicher Preis.', '#6FA8FF', 4, 3, 2, 4, 20, 0.2, 1_000_000],
+  ['claude-opus-5', 'Opus', '5', 'Ältere Generation, teurer.', '#6FA8FF', 4, 3, 2, 5, 25, 0.5, 1_000_000],
   ['claude-opus-4-8', 'Opus', '4.8', 'Ältere Generation.', '#6FA8FF', 4, 3, 2, 5, 25, 0.5, 1_000_000],
   ['claude-opus-4-7', 'Opus', '4.7', 'Ältere Generation.', '#6FA8FF', 4, 3, 2, 5, 25, 0.5, 1_000_000],
   ['claude-opus-4-6', 'Opus', '4.6', 'Ältere Generation.', '#6FA8FF', 3, 3, 2, 5, 25, 0.5, 1_000_000],
-  ['claude-sonnet-5-5', 'Sonnet', '5.5', 'Schnell. Für den Alltag.', '#4FD1C5', 3, 4, 3, 2, 10, 0.1, 1_000_000],
-  ['claude-sonnet-5', 'Sonnet', '5', 'Vorgänger von Sonnet 5.5.', '#4FD1C5', 3, 4, 3, 2, 10, 0.2, 1_000_000],
+  ['claude-sonnet-5-6', 'Sonnet', '5.6', 'Schnell. Für den Alltag.', '#4FD1C5', 3, 4, 3, 2, 10, 0.1, 1_000_000],
+  ['claude-sonnet-5-5', 'Sonnet', '5.5', 'Vorgänger von Sonnet 5.6, gleicher Preis.', '#4FD1C5', 3, 4, 3, 2, 10, 0.1, 1_000_000],
+  ['claude-sonnet-5', 'Sonnet', '5', 'Ältere Generation.', '#4FD1C5', 3, 4, 3, 2, 10, 0.2, 1_000_000],
   ['claude-sonnet-4-6', 'Sonnet', '4.6', 'Ältere Generation.', '#4FD1C5', 3, 4, 2, 3, 15, 0.3, 1_000_000],
   ['claude-haiku-5-5', 'Haiku', '5.5', 'Am schnellsten, verbraucht am wenigsten.', '#7CE38B', 2, 5, 5, 0.1, 0.5, 0.01, 1_000_000, [100_000, 0.5, 2.5, 0.05]],
   ['claude-haiku-4-5', 'Haiku', '4.5', 'Ältere Generation.', '#7CE38B', 2, 5, 4, 1, 5, 0.1, 200_000]
@@ -101,18 +103,41 @@ export const claudeSubscription: AIModel[] = claudeAPI.map((m) => ({
   contextWindow: Math.min(m.contextWindow, 200_000), longPrompt: undefined
 }))
 
+/** Models that need a newer Claude Code, and the one an older Claude Code runs instead. */
+const claudeCodeNeeds: Record<string, { version: string; instead: string }> = {
+  'claude-opus-5-6': { version: '2.1.354', instead: 'claude-opus-5-5' },
+  'claude-sonnet-5-6': { version: '2.1.354', instead: 'claude-sonnet-5-5' }
+}
+/** The Claude Code version all models in the list work with. */
+export const claudeCodeForAllModels = '2.1.354'
+
+/** Is this `claude --version` output older than `wanted`? Unknown versions count as new enough. */
+export function claudeCodeOlderThan(version: string | null, wanted: string): boolean {
+  const have = version?.match(/(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number)
+  if (!have) return false
+  const want = wanted.split('.').map(Number)
+  const i = have.findIndex((n, k) => n !== want[k])
+  return i >= 0 && have[i] < want[i]
+}
+
+/** The model (without prefix) this Claude Code version can run for the chosen one. */
+export function claudeCodeModel(id: string, version: string | null): string {
+  const need = claudeCodeNeeds[id]
+  return need && claudeCodeOlderThan(version, need.version) ? need.instead : id
+}
+
 export const codexModels: AIModel[] = openAI.map((m) => ({ ...m, id: 'codex:' + m.id, inputPerMTok: 0, outputPerMTok: 0, cacheReadPerMTok: 0, longPrompt: undefined }))
 export const allModels: AIModel[] = [...claudeAPI, ...openAI, ...claudeSubscription, ...codexModels]
 export const isCodexModel = (id: string): boolean => id === 'codex:default' || codexModels.some((m) => m.id === id)
 export const autoID = 'auto'
 export const codexChatID = 'codex:default'
-export const defaultModelID = 'claude-sonnet-5-5'
+export const defaultModelID = 'claude-sonnet-5-6'
 
 export const modelFor = (id: string): AIModel | undefined => allModels.find((m) => m.id === id)
 
 /** Ids from earlier versions of Piko → current ids. */
 export function migratedModelID(id: string): string {
-  const legacy: Record<string, string> = { 'cc-opus': 'abo:claude-opus-5-5', 'cc-sonnet': 'abo:claude-sonnet-5-5', 'cc-haiku': 'abo:claude-haiku-5-5' }
+  const legacy: Record<string, string> = { 'cc-opus': 'abo:claude-opus-5-6', 'cc-sonnet': 'abo:claude-sonnet-5-6', 'cc-haiku': 'abo:claude-haiku-5-5' }
   return legacy[id] ?? id
 }
 
@@ -134,9 +159,9 @@ export function routeModel(text: string, preferred: Provider, needsTools: boolea
   else if (text.length < 140 && !needsTools && !toolWords.some((w) => lower.includes(w))) { tier = 0; reason = 'kurz & einfach' }
   else { tier = 1; reason = 'normal' }
   const ladder: Record<Provider, string[]> = {
-    anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'],
+    anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'],
     openai: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol'],
-    claudeCode: ['abo:claude-haiku-5-5', 'abo:claude-sonnet-5-5', 'abo:claude-opus-5-5']
+    claudeCode: ['abo:claude-haiku-5-5', 'abo:claude-sonnet-5-6', 'abo:claude-opus-5-6']
   }
   return { id: ladder[preferred][tier], reason }
 }

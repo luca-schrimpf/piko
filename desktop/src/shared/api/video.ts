@@ -3,6 +3,7 @@
 // parts), VideoStudio.swift and HiggsfieldBalance.swift. Everything here is plain data and pure functions, so the main
 // process and the window share one copy.
 
+import { elevenVoiceOf } from './voice'
 import { claudeAPI, claudeSubscription, codexModels, modelName, openAI, type AIModel } from '../catalog'
 
 // MARK: - TikTok project
@@ -13,7 +14,8 @@ export type LengthMode = 'exact' | 'range'
 export type FirstPartMode = 'piko' | 'own'
 export type VideoFormat = '9:16' | '16:9'
 /** How the animator renders the picture: in code as a 2D animation (skills, HyperFrames) or as 3D with Blender, run without a window. */
-export type RenderKind = 'animation' | 'blender'
+export type RenderKind = 'animation' | 'blender' | 'three'
+export const RENDER_KINDS: readonly RenderKind[] = ['animation', 'blender', 'three']
 export const BLENDER_URL = 'https://www.blender.org/download/'
 export type PartStage = 'writing' | 'script' | 'recording' | 'voice' | 'building' | 'done'
 export type PartKind = 'own' | 'sequel' | 'fresh'
@@ -86,7 +88,7 @@ export interface TikTokProject {
   stockMedia: boolean
   /** Caption look: '' = as the style does it, 'none' = no captions, else a HyperFrames caption style (CAPTION_STYLES). */
   captionStyle: string
-  /** 'animation' (default) or 'blender' (3D render with a bpy script). */
+  /** 'animation' (default), 'blender' (3D render with a bpy script) or 'three' (3D with Three.js and Piko's kit). */
   renderer: RenderKind
   setupComplete: boolean
   setupStep: number
@@ -139,7 +141,7 @@ export function normalizeProject(raw: unknown, name: string): TikTokProject {
     if (def === null || typeof v === typeof def || (Array.isArray(def) && Array.isArray(v))) out[key] = v
   }
   const p = out as unknown as TikTokProject
-  if (p.renderer !== 'blender') p.renderer = 'animation'
+  if (!RENDER_KINDS.includes(p.renderer)) p.renderer = 'animation'
   p.characters = (Array.isArray(p.characters) ? p.characters : []).filter((c) => c && typeof c === 'object').map((c, i) => ({
     id: typeof c.id === 'string' && c.id ? c.id : `figur-${i + 1}`, name: typeof c.name === 'string' ? c.name : '', notes: typeof c.notes === 'string' ? c.notes : '',
     main: c.main === true, images: Array.isArray(c.images) ? c.images.filter((x) => typeof x === 'string') : []
@@ -355,6 +357,8 @@ export function characterRules(p: Pick<TikTokProject, 'characters'>, forVideo: b
   return `- Figuren der Serie:\n${lines.join('\n')}\n  ${rule}`
 }
 
+export const renderText = (r: RenderKind): string => (r === 'blender' ? '3D mit Blender (Python-Skript, ohne Fenster gerendert)' : r === 'three' ? '3D mit Three.js (Pikos 3D-Baukasten)' : 'Animation (Standard)')
+
 export function styleText(p: TikTokProject): string {
   if (p.styleKind === 'preset') { const s = findStyle(p.stylePreset); return s ? `${s.name} – ${s.blurb}` : '–' }
   return p.customStyleName.trim() || 'Eigener Stil'
@@ -430,13 +434,15 @@ export function findLocalVoice(id: string): { voice: LocalVoice; model: LocalVoi
 }
 
 export function voiceText(p: TikTokProject): string {
+  const eleven = elevenVoiceOf(p.voice)
+  if (eleven) return `${eleven.name} (ElevenLabs)`
   const f = findLocalVoice(p.voice)
   const own = isOwnVoice(p.voice) && p.voiceDescription.trim() ? `: „${p.voiceDescription.trim()}“` : ''
   return f ? `${f.voice.name} (${f.model.name})${own}` : '–'
 }
 
 /** The free voice of a design model ("<model>/design"): it sounds like its description. */
-export const isOwnVoice = (voice: string): boolean => voice.endsWith('/design')
+export const isOwnVoice = (voice: string): boolean => voice.endsWith('/design') && !voice.startsWith('elevenlabs:')
 
 // MARK: AI models for story and video (TikTokAI.swift; the newest version of each line)
 
@@ -462,7 +468,7 @@ export const isAbo = (id: string): boolean => providerOf(id) === 'claudeCode' ||
 /** The newest version of each model line, plus `keep` (the chosen one) when it is older. */
 export const newestOnly = (list: TikTokModel[], keep?: string): TikTokModel[] =>
   list.filter((m, i) => m.id === keep || list.findIndex((x) => x.family === m.family) === i)
-/** "Opus 5.5 · Abo" / "Sol 6.2". */
+/** "Opus 5.6 · Abo" / "Sol 6.2". */
 export function modelDisplayName(id: string): string {
   const m = tiktokModel(id)
   if (!m) return id
@@ -504,7 +510,7 @@ export function usageText(id: string): string {
  */
 export function recommendedStory(p: TikTokProject, a: AIAccess): Recommendation {
   const long = p.scriptMode === 'assistant' && typicalSeconds(p) >= 60
-  const claude = long ? 'claude-opus-5-5' : 'claude-sonnet-5-5'
+  const claude = long ? 'claude-opus-5-6' : 'claude-sonnet-5-6'
   const what = p.scriptMode === 'own'
     ? 'prüft deine Skripte, schärft Anfang und Schluss und liefert Ideen'
     : long ? 'hält bei Geschichten über eine Minute den roten Faden bis zum Schluss'
@@ -538,7 +544,7 @@ export function recommendedVideo(p: TikTokProject, a: AIAccess): Recommendation 
     return { modelID: id, reason: `Dein OpenAI-Schlüssel ist hinterlegt. ${modelDisplayName(id)} baut den Animationscode über deinen API-Schlüssel.` }
   }
   const prefix = a.claudeCode || !a.anthropicKey ? SUBSCRIPTION_PREFIX : ''
-  const opus = prefix + 'claude-opus-5-5', sonnet = prefix + 'claude-sonnet-5-5'
+  const opus = prefix + 'claude-opus-5-6', sonnet = prefix + 'claude-sonnet-5-6'
   const missing = !a.claudeCode ? ' Dafür braucht Piko Claude Code auf diesem Computer.' : prefix === '' ? ' Läuft über deinen Claude-API-Schlüssel.' : ''
   const worth = prefix ? ' Opus zieht mehr vom Abo-Limit, spart aber Fehlversuche – und die würden mehr kosten.' : ' Opus kostet mehr, spart aber Fehlversuche.'
   if (p.styleKind === 'custom') return { modelID: opus, reason: 'Ein eigener Stil wird aus deinen Referenzbildern neu gebaut – Opus trifft den Look am genauesten.' + worth + missing }
@@ -548,7 +554,7 @@ export function recommendedVideo(p: TikTokProject, a: AIAccess): Recommendation 
 }
 
 /** The small helper tasks of a project (sharpening the topic or an idea): Sonnet, via the subscription first. */
-export const REFINE_MODEL = 'claude-sonnet-5-5'
+export const REFINE_MODEL = 'claude-sonnet-5-6'
 export type RefineKind = 'topic' | 'idea' | 'voice'
 export interface Refinement { text: string; tips: string[] }
 
@@ -601,7 +607,7 @@ export function projectSummary(p: TikTokProject): string {
   }
   lines.push(`- Videolänge: ${lengthText(p)}${p.lengthMode === 'exact' ? ' (genau)' : ' (ungefähr)'}`)
   lines.push(`- Format: ${formatLabel(p.format)}`)
-  lines.push(`- Render-Art: ${p.renderer === 'blender' ? '3D mit Blender (Python-Skript, ohne Fenster gerendert)' : 'Animation (Standard)'}`)
+  lines.push(`- Render-Art: ${renderText(p.renderer)}`)
   lines.push(`- Weg vom Durchschnitt (antialgorithm): ${p.antialgorithm ? 'an' : 'aus'}`)
   lines.push(`- Hintergrundmusik: ${p.musicTracks.length ? `${p.musicTracks.length} Titel (${MUSIC_VOLUMES.find(([v]) => v === p.musicVolume)?.[1] ?? 'eigene Lautstärke'}), mischt Piko nach dem Bau unter` : 'keine'}`)
   lines.push(`- Stock-Clips und -Fotos (Pexels, Pixabay) als Zusatzmaterial: ${p.stockMedia ? 'an' : 'aus'}`)
@@ -891,6 +897,8 @@ declare module '../ipc' {
     'video.tiktok.stylePreview': (preview: string) => Promise<string | null>
     /** Path of the installed Blender program, or null when Blender is missing. */
     'video.tiktok.blender': () => Promise<string | null>
+    /** Path of the browser that renders Three.js, or null when none is installed. */
+    'video.tiktok.three': () => Promise<string | null>
     /** Ids of the local voice models that are downloaded (best effort; [] when unknown). */
     'video.tiktok.installedVoices': () => Promise<string[] | null>
     'video.tiktok.voiceReference': (folderId: string, selection: TikTokVoiceSelection) => Promise<boolean>

@@ -1,11 +1,12 @@
 import { app, dialog, systemPreferences } from 'electron'
 import type { VoiceCatalog, VoiceOption } from '@shared/api/voice'
-import { elevenAccount, voiceKeys } from '@shared/api/voice'
+import { elevenAccount, elevenVoiceOf, voiceKeys } from '@shared/api/voice'
 import { settings } from '../db'
 import { broadcast, handle } from '../ipc'
 import { isMac } from '../platform'
 import { getSecret } from '../secrets'
 import { audioInfo } from './audio'
+import { elevenStatus, previewEleven, searchEleven } from './eleven'
 import * as dictation from './dictation'
 import { warmHost } from './host'
 import { warmListen } from './listen'
@@ -60,7 +61,9 @@ export function startVoice(): void {
   handle('voice.library.cancel', (id) => library.cancelDownload(id))
   handle('voice.library.delete', (id) => { local.unload(id); library.remove(id); broadcast('voice.catalogChanged', catalog()) })
   handle('voice.library.clearProblem', () => library.setProblem(null))
-  handle('voice.preview', (v, l, t, d) => previewVoice(v, l, t, d))
+  handle('voice.preview', (v, l, t, d) => (elevenVoiceOf(v) ? previewEleven(v) : previewVoice(v, l, t, d)))
+  handle('voice.eleven.status', () => elevenStatus())
+  handle('voice.eleven.search', (query, language) => searchEleven(query, language))
   handle('voice.qwenStatus', () => ({ supported: qwenSupported, helper: !!helperPath() }))
   handle('voice.library.addFolder', async () => {
     const r = await dialog.showOpenDialog({ title: 'Modell-Ordner wählen', message: 'Wähl den Ordner des Sprachmodells (mit config.json und .safetensors-Dateien).', properties: ['openDirectory'] })

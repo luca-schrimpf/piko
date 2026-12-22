@@ -16,6 +16,19 @@ export function parseVoiceRef(stored: string): { engine: VoiceEngine; voice: str
   return { engine, voice }
 }
 
+/**
+ * An ElevenLabs voice of a video: "elevenlabs:<id>/<name>". The name travels along, so it can be shown without asking
+ * ElevenLabs. Piko's own voices are stored as "<model>/<voice>".
+ */
+export const elevenStored = (v: VoiceOption): string => `elevenlabs:${v.id}/${v.name.replace(/[\n\r]/g, ' ')}`
+export function elevenVoiceOf(stored: string): VoiceOption | null {
+  const m = /^elevenlabs:([A-Za-z0-9]+)(?:\/(.*))?$/.exec(stored)
+  return m ? { id: m[1], name: m[2] || 'ElevenLabs-Stimme' } : null
+}
+export interface ElevenVoice extends VoiceOption { detail: string; traits: string; /** ElevenLabs has a free sample. */ preview: boolean }
+/** `access`: with the user's API key, through the connection (MCP), or not at all. `left`: credits, null = unknown. */
+export interface ElevenStatus { access: 'key' | 'mcp' | null; tier: string; left: number | null }
+
 export const engineLabel = (e: VoiceEngine, platform: string): string => ({
   system: platform === 'darwin' ? 'Mac- und Siri-Stimmen (gratis, offline)' : 'Windows-Stimmen (gratis, offline)',
   openai: 'OpenAI (≈ 1,5 ct pro Minute)',
@@ -157,6 +170,8 @@ export const voiceKeys = {
   defaultVoice: 'defaultVoice',
   speechRate: 'speechRate',
   elevenVoices: 'elevenVoices',
+  /** The ElevenLabs plan as last seen ("free", "starter" …). */
+  elevenTier: 'elevenTier',
   dictationShortcut: 'dictationShortcut',
   smartDictation: 'smartDictation',
   smartDictationEngine: 'smartDictationEngine',
@@ -198,6 +213,10 @@ declare module '../ipc' {
     'voice.library.clearProblem': () => Promise<void>
     /** ▶︎ of a Piko voice on the start of `text` (or a stock sentence); again = stop. */
     'voice.preview': (voiceId: string, language: string, text: string, description?: string) => Promise<boolean>
+
+    /** Asks ElevenLabs for plan and credits (a few seconds through the connection). */
+    'voice.eleven.status': () => Promise<ElevenStatus>
+    'voice.eleven.search': (query: string, language: string) => Promise<ElevenVoice[]>
 
     /** "Einsprechen": records `text` with a Piko voice into the agent's "Sprecher" folder and adds it to the chat. */
     'voice.studio.record': (agentId: string, chatId: string | null, text: string) => Promise<{ path: string; messageId: string } | null>

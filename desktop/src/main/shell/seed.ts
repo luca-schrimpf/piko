@@ -11,7 +11,7 @@ export function ensureMainAgent(): Agent {
   if (existing) return existing
   // The Mac app seeds Opus via API key. On a fresh machine without a key but with Claude Code installed,
   // the Abo variant works right away (Piko normally runs on the subscription).
-  const modelID = which('claude') ? 'abo:claude-opus-5-5' : 'claude-opus-5-5'
+  const modelID = which('claude') ? 'abo:claude-opus-5-6' : 'claude-opus-5-6'
   const piko = agents.put(newAgent({
     name: 'Piko',
     role: 'Hauptagent',
