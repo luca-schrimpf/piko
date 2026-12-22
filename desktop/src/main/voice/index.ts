@@ -6,7 +6,7 @@ import { broadcast, handle } from '../ipc'
 import { isMac } from '../platform'
 import { getSecret } from '../secrets'
 import { audioInfo } from './audio'
-import { elevenStatus, previewEleven, searchEleven } from './eleven'
+import { designEleven, elevenStatus, previewEleven, saveEleven, searchEleven } from './eleven'
 import * as dictation from './dictation'
 import { warmHost } from './host'
 import { warmListen } from './listen'
@@ -64,6 +64,8 @@ export function startVoice(): void {
   handle('voice.preview', (v, l, t, d) => (elevenVoiceOf(v) ? previewEleven(v) : previewVoice(v, l, t, d)))
   handle('voice.eleven.status', () => elevenStatus())
   handle('voice.eleven.search', (query, language) => searchEleven(query, language))
+  handle('voice.eleven.design', (description, sample, language) => designEleven(description, sample, language))
+  handle('voice.eleven.save', (id, name, description) => saveEleven(id, name, description))
   handle('voice.qwenStatus', () => ({ supported: qwenSupported, helper: !!helperPath() }))
   handle('voice.library.addFolder', async () => {
     const r = await dialog.showOpenDialog({ title: 'Modell-Ordner wählen', message: 'Wähl den Ordner des Sprachmodells (mit config.json und .safetensors-Dateien).', properties: ['openDirectory'] })

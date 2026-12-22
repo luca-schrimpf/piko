@@ -201,11 +201,11 @@ ${profileText(p)}
 
 - Du arbeitest selbstständig, bis das fertige MP4 im genannten Ordner liegt.
 - Alles zeichnest du selbst im Code. Keine fremden Figuren, Marken, Bilder, Musik oder Geräusche aus dem Netz.
-${p.figures.some((f) => f.images.length) ? '- Sieh dir vor dem Bauen und vor jeder Änderung die Referenzbilder der Figuren an. Übernimm Gesicht, Körperform, Farben und Kleidung, zeichne die Figur neu im Bildstil des Kanals und setz die Bilder nicht selbst ins Video.\n' : ''}- Du änderst nur Dateien im Ordner des Videos, an dem du gerade arbeitest.` })
+${p.figures.some((f) => f.images.length) ? '- Sieh dir vor dem Bauen und vor jeder Änderung die Referenzbilder der Figuren an. Übernimm Gesicht, Körperform, Farben und Kleidung, zeichne die Figur neu im Bildstil des Kanals und setz die Bilder nicht selbst ins Video. Einzige Ausnahme: Steht beim Aussehen einer Figur, dass ihr Bild die Gesichtstextur ist, legst du genau dieses Bild auf ihren Kopf.\n' : ''}- Du änderst nur Dateien im Ordner des Videos, an dem du gerade arbeitest.` })
 }
 
 const ANIMATION = `Zusätzlich für diesen Kanal:
-- Untertitel legt Piko selbst über das fertige Bild. Halte dafür den Streifen von 68 bis 76 % der Höhe frei von Gesichtern, Händen, Text und wichtigen Gegenständen.
+- Untertitel legt Piko selbst über das fertige Bild. Halte dafür den Streifen von 56 bis 66 % der Höhe frei von Gesichtern, Händen, Text und wichtigen Gegenständen.
 - Die Zeiten der Ereignisse im Bildplan sind gemessen und zählen ab Videostart. Bewegung, Einblendung und Geräusch setzen genau dort ein.
 - Jede Szene bewegt sich beim Einstieg, beim Schlüsselwort und am Ende. Spiel Blick, Brauen, Hände und Haltung aus. Wechsle zwischen Raum, Gesicht, Gegenstand und Gedankenbild.
 - Die ersten vier Sekunden erzählen den Auslöser auch ohne Ton.
@@ -223,7 +223,7 @@ async function building(s: Step): Promise<void> {
     await buildVideo({
       work, project, script: planScript(plan), animator: animatorOf(folder, s.profile, project), lead, signal: s.signal, report: s.report,
       resume: s.resume && v.asked, chat: `${v.title} · ${v.id.slice(-4)}`,
-      feedback: v.feedback && v.built ? `${v.feedback}\n(Untertitel legt Piko danach selbst über das Bild. Zeichne keine und halte den Streifen von 68 bis 76 % der Höhe frei.)` : null,
+      feedback: v.feedback && v.built ? `${v.feedback}\n(Untertitel legt Piko danach selbst über das Bild. Zeichne keine und halte den Streifen von 56 bis 66 % der Höhe frei.)` : null,
       notes: `\n\n${ANIMATION}${s.profile.type === 'facts' ? ANIMATION_FACTS : ''}${v.built ? '\n- In Arbeitsdateien/ liegt schon eine frühere Fassung. Nutz sie weiter und pass an, was sich an Bildplan und Zeiten geändert hat.' : ''}${known ? `\n\n${known}` : ''}`,
       onAsk: () => patchVideo(folder, v.id, { asked: true })
     })
@@ -236,7 +236,7 @@ async function checking(s: Step): Promise<void> {
   const { folder, v } = s, work = workOf(folder, v), plan = needPlan(folder, v.id)
   if (v.settings.captions && !v.captioned) {
     s.report('Setzt die Untertitel')
-    await captionVideo(work, plan, s.signal)
+    await captionVideo(work, plan, s.profile, s.signal)
     patchVideo(folder, v.id, { captioned: true })
   }
   s.report('Vergleicht Bild und Ton mit dem Plan')

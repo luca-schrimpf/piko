@@ -242,3 +242,14 @@ App mit `npx electron-vite dev -- --remote-debugging-port=9222` starten (im Hint
 **22.12.2026** · Figuren pro Profil (`ProfileFields.figures`), Stil-Bibliothek (`shorts/styles.ts`, `views/shorts/Styles.tsx`, `Figures.tsx`). Echtes Profil Otto & Finch umgestellt, Sicherung in `userData/Sicherung/Otto-Finch vor Figuren`. Stand in `docs/Module und Stand.md`.
 
 **22.12.2026** · Modellwahl je Aufgabe (`shorts/models.ts`, `shared/api/shortsModels.ts`) und Live-Vorschau (`shorts/preview.ts`, `Preview.tsx`, `three-kit/render.mjs`). Stand in `docs/Module und Stand.md`.
+
+[Ene rochen](../Shorts/Ene-rochen/Skript.md) als separates Briefing mit Dialog und sieben Referenzbildern abgelegt. Noch keine Ton- oder Videoproduktion.
+
+## 22.12.2026 – Bankgeheimnis
+ps1.js im three-kit (+ Stage.retro), eleven.ts Stimmendesign und Nachfragen bei Aufnahmen, captions.ts Serifen-Look, PlanScene.caption, Figure.caption, profile.captionLook. Folge 1: Video 2026-12-22-d523.
+
+## 22.12.2026 – Bankgeheimnis Folge 1 gebaut
+- `voice/eleven.ts`: Kontoabfrage darf fehlschlagen (Key ohne user_read), geprüft wird dann mit der Stimmenliste.
+- `shorts/flow.ts`: Figurenbild darf als Gesichtstextur dienen, wenn es beim Aussehen steht; Untertitelstreifen 56–66 %.
+- `three-kit/ps1.js`: Mützenkrone, Gesichtstextur weniger weit um den Kopf.
+- Video 2026-12-22-d523: Pausen von Hand an die Tonspuren gehängt (57,4 → 62,6 s), zwei Korrekturrunden. Stand „review“.

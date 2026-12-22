@@ -172,6 +172,8 @@ export interface PlanScene {
   direction: string
   /** The word that carries the line: orange in the subtitles. */
   stress: string
+  /** Subtitle that differs from the spoken words (dialect spelled for the voice); '' = the words as spoken. */
+  caption: string
   picture: string
   motion: string
   overlay: string
@@ -226,7 +228,7 @@ export function normalizePlan(raw: unknown): ScenePlan {
       used.add(id)
       return {
         id, purpose: str(s.purpose, 60) || `Szene ${i + 1}`, speaker: str(s.speaker, 60), text: str(s.text), direction: str(s.direction, 600),
-        picture: str(s.picture), motion: str(s.motion), overlay: str(s.overlay, 600) || 'Keine', stress: str(s.stress, 60),
+        picture: str(s.picture), motion: str(s.motion), overlay: str(s.overlay, 600) || 'Keine', stress: str(s.stress, 60), caption: str(s.caption, 200),
         events: records(s.events).filter((e) => str(e.what)).map((e) => ({
           word: str(e.word, 60), kind: oneOf(e.kind, ['picture', 'sound', 'text'] as const, 'picture'), what: str(e.what, 400), at: num(e.at), exact: e.exact === true
         })),

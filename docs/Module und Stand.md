@@ -42,6 +42,7 @@ Stand: Etappen 1 bis 3 aus [[Video-Shorts Bauplan]]. Videos gibt es für Comedy,
 - `complete({ web: true })` erlaubt die Websuche. Über Claude Code gibt es dann nur Webwerkzeuge und keinen Dateizugriff, damit fremde Seiten nichts vom Rechner lesen lassen können.
 - Code: `shared/api/shorts.ts` (Daten, Regeln, Kanäle), `main/shorts/` (`store` Dateien, `propose` Vorschläge und Ideen, `images` Bilder über Codex, `activity` laufende Arbeit), `views/shorts/`.
 - Ein Profil ist ein Ordner mit `kind: 'shorts'` und dem Agenten „Regie“. Die Dateien `Profil.json` und `Ideen.json` sind die einzige Quelle.
+- **Avatar & Banner:** Beim gewählten Bild führt „Im Finder zeigen“ (Windows: Explorer) zur Datei, zum Hochladen auf den Plattformen.
 - **Hauptfigur:** bis zu sechs Referenzbilder, die Beschreibung ist freiwillig, Bilder gehen vor (`figureLook`). Sie liegen im Kanalordner unter `Figur/` (`main/shorts/figure.ts`; HEIC, WebP und GIF werden zu PNG) und gehen an Vorschläge, Avatar, Banner, Animator und Prüfer. Schon beim ersten Satz lassen sich Bilder anhängen.
 - Ordner und Agenten der Profile erscheinen nicht in Listen: `db.agents.list` und `db.folders.list` liefern nur `teamAgents()`/`teamFolders()`. Wer alle braucht (Kosten), nimmt `shell.billedAgents`. Verlauf zeigt die Regie-Chats nicht.
 - **Ablauf eines Videos** (`main/shorts/flow.ts`): Idee → drei Einstiege → Skript → Stimme → Video → Prüfung → Upload-Paket. Mit eigenem Skript entfallen die Einstiege, der Wortlaut bleibt. Freigaben je Profil oder Video: Skript und Stimme, oder nur das fertige Video.
@@ -80,6 +81,10 @@ Pikos Vorschläge enthalten eine Bildidee für den Einstieg. Das neue Skript ent
 ## ElevenLabs-Stimmen in Videos
 - Die Stimmenwahl hat zwei Tabs: „Lokal“ und „ElevenLabs“ (`views/voice/ElevenVoices.tsx`, `main/voice/eleven.ts`). Zugang über API-Key oder die ElevenLabs-Verbindung in Claude Code. Gespeichert als `elevenlabs:<id>/<Name>`.
 - Jede bezahlte Aufnahme bleibt in `Arbeitsdateien/ElevenLabs/`. Neu gesprochen wird nur, was sich geändert hat, und vor dem Start prüft Piko das Guthaben. Geprüft: eine Szene neu gesprochen, 16 Credits, die anderen 14 Dateien unverändert.
+- **Stimme nach Beschreibung:** im ElevenLabs-Tab „Neue Stimme nach Beschreibung“ (`eleven.ts` `designEleven`/`saveEleven`): drei Vorschläge, einer wird im ElevenLabs-Konto gespeichert. Kostet Credits.
+- **PS1-Look in Three.js:** `resources/three-kit/ps1.js` (kantige Gliederpuppen, Foto-Gesicht mit eigenem Unterkiefer, grobe Texturen, `retro(stage)`). Anleitung in der LIESMICH des Baukastens.
+- **Film-Untertitel:** im Kanal-Profil unter „Sprache & Länge“ (`captionLook: 'serif'`), Georgia, Farbe je Figur (`Figure.caption`: weiß, hellgelb, oben). `Szenenplan.json` kennt je Szene `caption`, wenn der Untertitel anders geschrieben sein soll als gesprochen.
+- **Kanal „Bankgeheimnis“** (Deutsch, Stil „PS1 Stil“): Erwin, Dieter, Inge mit entworfenen Stimmen; Folge 1 „Die Bank muss rum“ aus [Shorts/Ene-rochen](../Shorts/Ene-rochen/Skript.md). Die Gesichter sind eigene, mit Codex erzeugte Bilder.
 - **Skript importieren:** „Neues Video“ → „Ich habe eins“ → „Skript-Datei öffnen“ oder Text einfügen und „Text einordnen lassen“. Haiku 5.5 über das Abo sortiert Gesprochenes, Haltung, Bild, Bewegung, Schrift und Ton (`shorts/scriptImport.ts`). Der gesprochene Wortlaut wird mit der Vorlage abgeglichen. Piko fragt nach dem Umbenennen, wenn Kanal- und Skriptfiguren verschieden heißen, und bei Unklarem.
 - **Mehrere Sprecher:** Sprechen mehrere Personen, wählt der Nutzer jedem eine Stimme. Beim Wechsel einer Stimme werden nur deren Szenen neu aufgenommen. Die Zuordnung bleibt pro Sprache in `Wissen/Stimmen.json` des Kanals und wird beim nächsten Video eingetragen, wenn die Figur gleich heißt.
 - **Warten sichtbar machen:** `Working` (Ring mit Text) und `Spinner` aus `components/ui.tsx` nehmen, nicht nur den Knopf sperren.
@@ -106,3 +111,4 @@ Pikos Vorschläge enthalten eine Bildidee für den Einstieg. Das neue Skript ent
 - **Kein Deutsch:** Kokoro hat keine deutschen Stimmen. Spanisch, Französisch, Italienisch, Portugiesisch und Hindi gäbe es mit eSpeak auch, sind aber noch nicht eingebaut.
 
 - TikTok: Längenspannen verwenden beide Grenzen. Erkannte Sprechfassungen sind vor automatischen Längenrunden geschützt. Regiecheck vor der Aufnahme, Szenenprobe mit bestätigter Qwen-Vorlage. Tempo und Lautstärke über ffmpeg, keine echte Lach- oder Flüstersynthese.
+- Bankgeheimnis, Folge 1 „Die Bank muss rum“ (22.12.2026): gebaut (62,6 s), wartet in Piko auf die Abnahme durch den Nutzer. Offen: Weißhaar-Block an Erwins Hinterkopf in der Rückansicht, bei 58 s verdeckt seine Hand Dieter, Ton mit -20 LUFS eher leise.

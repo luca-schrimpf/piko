@@ -51,6 +51,13 @@ export class Stage {
     this.pixels = new Uint8Array(w * h * 4)
   }
   /** Kamera setzen: Standort, Blickpunkt, Öffnungswinkel, Neigung. */
+  /** Grobe Pixel (Retro-Look): gerechnet wird nur `res` breit, mit harten Kanten, dann blockweise vergrößert. */
+  retro(res = 360, samples = 8) {
+    const lw = Math.min(this.w, res), lh = Math.round((lw * this.h) / this.w)
+    this.low = { w: lw, h: lh, pixels: new Uint8Array(lw * lh * 4) }
+    this.samples = Math.min(this.samples, samples)
+    for (const t of [this.one, this.sum, this.end]) t.setSize(lw, lh)
+  }
   look(from, at, fov = 32, roll = 0) {
     const c = this.camera; c.position.set(...from); c.fov = fov; c.up.set(0, 1, 0); c.lookAt(...at); c.rotateZ(roll); c.updateProjectionMatrix()
     this.lens.distance = c.position.distanceTo(new THREE.Vector3(...at))
@@ -75,7 +82,8 @@ export class Stage {
       this.aim(this.key, main.clone().addScaledVector(side, Math.cos(a) * d).addScaledVector(up, Math.sin(a) * d).normalize())
       const y = Math.sqrt(1 - u * 0.96), q = Math.sqrt(1 - y * y), b = a * 1.7 + 1
       const v = new THREE.Vector3(Math.cos(b) * q, y, Math.sin(b) * q).applyQuaternion(axis); v.y = Math.max(v.y, 0.12); this.aim(this.dome, v.normalize())
-      c.position.copy(home); c.setViewOffset(w, h, ((i * 0.7548777) % 1) - 0.5, ((i * 0.5698403) % 1) - 0.5, w, h)
+      c.position.copy(home)
+      if (!this.low) c.setViewOffset(w, h, ((i * 0.7548777) % 1) - 0.5, ((i * 0.5698403) % 1) - 0.5, w, h)
       if (lens.blur) {
         const x = Math.cos(a) * Math.sqrt(u) * lens.blur, z = Math.sin(a) * Math.sqrt(u) * lens.blur, e = c.projectionMatrix.elements
         c.position.addScaledVector(right, x).addScaledVector(top, z); e[8] -= (e[0] * x) / lens.distance; e[9] -= (e[5] * z) / lens.distance; c.projectionMatrixInverse.copy(c.projectionMatrix).invert()
@@ -86,7 +94,12 @@ export class Stage {
     c.position.copy(home); c.clearViewOffset()
     for (const k of ['exposure', 'saturation', 'vignette', 'fade']) this.endPass.u[k].value = this.grade[k]
     r.setRenderTarget(this.end); r.render(this.endPass, this.quadCam)
-    r.readRenderTargetPixels(this.end, 0, 0, w, h, this.pixels); r.setRenderTarget(null)
+    const low = this.low
+    r.readRenderTargetPixels(this.end, 0, 0, low?.w ?? w, low?.h ?? h, low?.pixels ?? this.pixels); r.setRenderTarget(null)
+    if (low) {
+      const from = new Uint32Array(low.pixels.buffer), to = new Uint32Array(this.pixels.buffer), col = Int32Array.from({ length: w }, (_, x) => Math.floor((x * low.w) / w))
+      for (let y = 0; y < h; y++) { const row = Math.floor((y * low.h) / h) * low.w; for (let x = 0; x < w; x++) to[y * w + x] = from[row + col[x]] }
+    }
     return this.pixels
   }
 }

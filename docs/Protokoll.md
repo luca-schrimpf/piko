@@ -64,3 +64,10 @@ Zurück: [[Piko]] · Ausführlich: `desktop/HANDOFF.md`
 - **22.12.2026:** Milo und Dexter, Part 02 „Fourteen Seconds“ als Skript ergänzt. Siehe [[Neubearbeitung der Video-Shorts]].
 
 - **22.12.2026:** Version auf 0.1.5 gesetzt, Typecheck und Build grün, alles nach GitHub gepusht (noch kein Release-Tag).
+- **22.12.2026:** Tag v0.1.5 gepusht, Release-Bau gescheitert: GitHub-Konto wegen Abrechnungsproblem gesperrt. Nach der Klärung den Lauf neu starten.
+- **22.12.2026:** Shorts-Profil, „Avatar & Banner“: Knopf „Im Finder zeigen“ für das gewählte Bild. Typecheck grün.
+
+- Drehbuch „Die Bank muss rum“ mit Bild- und Tonregie erstellt. Siehe [[Neubearbeitung der Video-Shorts#Ene rochen]].
+
+- **22.12.2026:** Kanal „Bankgeheimnis“ angelegt. Neu in Piko: PS1-Figuren für Three.js, Stimmen nach Beschreibung (ElevenLabs), Film-Untertitel, geduldiges Warten auf ElevenLabs-Aufnahmen.
+- 22.12.2026: Bankgeheimnis Folge 1 mit ElevenLabs-Schlüssel vertont und in drei Fassungen gebaut; Untertitel höher gesetzt, Mütze und Profilgesichter in ps1.js verbessert.

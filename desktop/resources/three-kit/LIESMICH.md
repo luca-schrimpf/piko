@@ -7,6 +7,25 @@ Three.js-Filme Bild für Bild als MP4 rendern. Braucht Node ab 18, ffmpeg und Ch
 - `piko3d.js`: Bühne mit weichem Licht (`Stage`), Material (`mat`), Grundformen (`box`, `ball`, `cyl`, `capsule`, `ring`, `blob`, `tube`), Schilder und Schrift (`sign`), Zeit (`track`, `go`, `ease`, `noise`, `blink`), Mundbewegung aus Wortzeiten (`speech`), Untertitel (`captions`, `wordGroups`).
 - `figuren.js`: `figure({...})` baut eine Figur, `f.pose({...})` stellt sie für das aktuelle Bild. Dazu `glasses` und `teddy`. Alle Regler stehen als Kommentar über den Funktionen.
 
+- `ps1.js`: Retro-Spiel-Look um 2000 (Low-Poly, „PS1“): kantige Erwachsene mit Foto-Gesicht und eigenem Unterkiefer, grobe Texturen, niedrige Auflösung.
+
+## Retro-Look mit `ps1.js`
+Nimm ihn statt `figuren.js`, wenn der Stil nach altem 3D-Spiel aussehen soll.
+```js
+import { retro, tex, flat, block, puppet, loadImage, tree, cigarette, halo, limb } from 'piko3d/ps1.js'
+// in setup: retro(stage)   dann
+const face = await loadImage(new URL('../Figur/erwin.jpg', import.meta.url))   // Foto der Figur von vorn
+const erwin = puppet({ face, faceMap: { top: 0.05, eyes: 0.42, mouth: 0.68, chin: 0.83, left: 0.22, right: 0.77 },
+  jacket: tex.cloth('#9c7358', [3, 3]), pants: tex.speckle('#3f5137', [3, 3]), cap: '#8c8a80', hair: '#d8d8d4' })
+// in frame: erwin.root.position / rotation setzen, dann erwin.pose({ jaw, headYaw, sit, gloves, armL: { to: [x, y, z] } })
+```
+- `faceMap` am Bild ausmessen (Anteile von Breite und Höhe): Scheitel, Augen, Mundlinie, Kinn, linke und rechte Gesichtskante. Danach ein Standbild nah am Gesicht prüfen.
+- Sprechen: `jaw: speech(words, level)(t).open`. Zigarette: `cigarette(figur.mouth, [0, 0, 0])`, je Bild `c.update(t)`.
+- Hände an Gegenständen: `armL: { to: [Weltpunkt] }`; vorher Position, Drehung und `lean` der Figur setzen.
+- Figuren stehen 1,75 hoch, `sit: 1` passt auf eine 0,45 hohe Sitzfläche (Figur mit dem Rücken zur Lehne, Ursprung an der Sitzmitte).
+- Räume aus `block` und `tex` (Putz, Holz, Tapete, Steinboden, Blechtore, Pflaster), Bäume mit `tree`, Lampen mit `halo`.
+- Retro braucht wenig Rechenzeit: `--proben` bleibt ohne Wirkung über 8.
+
 ## Ein Film
 ```js
 import { box, go, mat } from 'piko3d'

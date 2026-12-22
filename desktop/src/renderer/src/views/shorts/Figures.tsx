@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { FIGURE_LIMIT, blankFigure, type Figure } from '@shared/api/shorts'
+import { FIGURE_LIMIT, blankFigure, type Figure, type CaptionPlace } from '@shared/api/shorts'
 import { Button, Field, TextArea } from '@/components/ui'
 import { Hint } from '../video/bits'
 import { Labelled, Picture } from './bits'
@@ -36,6 +36,10 @@ export function Figures({ figures, root, folderId, language, earn, onChange }: {
               <Button small aria-expanded={voice} onClick={() => setVoice(!voice)}>{voice ? 'Fertig' : f.voice ? 'Ändern' : 'Stimme wählen'}</Button></div>}
           </Labelled>
           {voice && folderId && <VoicePicker folderId={folderId} language={language} value={f} onChange={(v) => patch(i, v)} />}
+          <label className="row"><span className="grow">Film-Untertitel dieser Figur</span>
+            <select className="field" value={f.caption} onChange={(e) => patch(i, { caption: e.target.value as CaptionPlace })}>
+              <option value="">Weiß</option><option value="yellow">Hellgelb</option><option value="top">Weiß, oben (Stimme von außerhalb)</option>
+            </select></label>
           <References label="Referenzbilder" root={root} images={f.images} onChange={(images) => patch(i, { images })}
             hint="Am besten von vorn, von der Seite und mit verschiedenen Gesichtern. Piko zeichnet die Figur im Stil des Kanals." />
           {earn && f.images.length > 0 && <Hint>Nimm nur eigene Figuren, keine aus Filmen, Spielen oder anderen Kanälen</Hint>}

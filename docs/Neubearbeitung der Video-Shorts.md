@@ -117,3 +117,6 @@ Die Pfade beziehen sich auf den Stand vor dem Neuaufbau, relativ zu `desktop/src
 [Briefing für Milo und Dexter](../Shorts/Briefing-Milo-Dexter/PROMPT.md) mit zwölf TikTok-Standbildern, Three.js als Vorschlag und englischem Skript für ElevenLabs. Eigenständiger Versuch neben Pip.
 
 [Part 02 · Fourteen Seconds](../Shorts/Briefing-Milo-Dexter/Part-02-Fourteen-Seconds.md) – englisches Drehbuch mit deutscher Regie. Die zweite Wendung kommt beim Blick auf die Uhr.
+
+## Ene rochen
+[Die Bank muss rum](../Shorts/Ene-rochen/Skript.md) ist eine eigenständige Hofkomödie mit märkischem Dialekt und ruhiger Kamera. Dialog und Bildvorlagen liegen beim Skript.

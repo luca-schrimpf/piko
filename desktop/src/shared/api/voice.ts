@@ -217,6 +217,10 @@ declare module '../ipc' {
     /** Asks ElevenLabs for plan and credits (a few seconds through the connection). */
     'voice.eleven.status': () => Promise<ElevenStatus>
     'voice.eleven.search': (query: string, language: string) => Promise<ElevenVoice[]>
+    /** Three new voices after a description, speaking `sample` (100–1000 characters). Costs credits. */
+    'voice.eleven.design': (description: string, sample: string, language: string) => Promise<ElevenVoice[]>
+    /** Keeps one of them in the ElevenLabs account under `name`. */
+    'voice.eleven.save': (id: string, name: string, description: string) => Promise<ElevenVoice>
 
     /** "Einsprechen": records `text` with a Piko voice into the agent's "Sprecher" folder and adds it to the chat. */
     'voice.studio.record': (agentId: string, chatId: string | null, text: string) => Promise<{ path: string; messageId: string } | null>

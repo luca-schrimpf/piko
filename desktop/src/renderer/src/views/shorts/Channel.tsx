@@ -111,6 +111,9 @@ function Profile({ entry }: { entry: ProfileEntry }): React.JSX.Element {
       <div className="row"><div className="col grow" style={{ gap: 2 }}><h3>Freigaben</h3>
         <span className="muted">{profile.approvals === 'steps' ? 'Piko zeigt dir Skript und Stimme, bevor das Video gebaut wird' : 'Piko arbeitet durch und meldet sich mit dem fertigen Video, außer der Prüfer findet etwas'}</span></div>
         <Segmented value={profile.approvals} options={[['steps', 'Skript und Stimme'], ['final', 'Nur fertiges Video']]} onChange={(approvals) => void patch(folderId, { approvals })} /></div>
+      <div className="row"><div className="col grow" style={{ gap: 2 }}><h3>Untertitel</h3>
+        <span className="muted">{profile.captionLook === 'serif' ? 'Wie im Film: Serifenschrift, eine Farbe je Sprecher' : 'Kräftig, das betonte Wort in Orange'}</span></div>
+        <Segmented value={profile.captionLook} options={[['bold', 'Kräftig'], ['serif', 'Film']]} onChange={(captionLook) => void patch(folderId, { captionLook })} /></div>
     </section>}
     {part === 'pictures' && <><BrandPicker entry={entry} kind="avatar" />
       {profile.platforms.includes('youtube') && <BrandPicker entry={entry} kind="banner" />}</>}

@@ -35,4 +35,7 @@ Zurück: [[Piko]]
 - **ElevenLabs kostenlos heißt: keine Einnahmen**, und „elevenlabs.io“ muss in den Titel. Der Prüfer meldet das als R4.
 - **ElevenLabs-Stimmensuche kennt nur kurze Sprachkürzel** (`en`, nicht `en-US`), sonst ist die Liste leer.
 - **Kurze Bildfehler sieht man erst bei 6 Bildern pro Sekunde.** Eine Übersicht mit 2 Bildern pro Sekunde reicht zur Abnahme nicht.
+- **ElevenLabs über die Verbindung ist zweistufig:** Die Aufnahme läuft erst an und ist später fertig. Piko fragt selbst nach (`speakOnce`). Fehlertexte nie am Wort „credit“ erkennen, das steht in jeder Antwort.
 - **Eine KI meldet eigene Abweichungen nicht zuverlässig.** Der Planer ersetzte einen Gag und meldete „keine Abweichung“. Solche Kontrollen macht ein zweites Modell (`planDeviations`).
+- ElevenLabs (22.12.2026): Aufnahmen über die Claude-Verbindung („Flows“) können lange auf „wartet“ stehen. Mit einem API-Schlüssel in Piko kamen alle 21 Sätze sofort. Ein Schlüssel ohne Kontorechte reicht zum Sprechen; Piko zeigt dann nur die Credits nicht.
+- Shorts mit Mindestlänge: Vertonte Dialoge können kürzer sein als geplant (57 statt 72 Sekunden). Länge nach der Stimme prüfen, fehlende Zeit als Pausen an passende Sätze hängen.

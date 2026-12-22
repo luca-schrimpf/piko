@@ -3,7 +3,7 @@ import type { BrandKind, ImageAccess, ProfileEntry } from '@shared/api/shorts'
 import { invoke } from '@/lib/api'
 import { Button, Working } from '@/components/ui'
 import { Hint, elapsed, useTick } from '../video/bits'
-import { errorText } from '../library/common'
+import { errorText, fileManager } from '../library/common'
 import { Avatar, Picture, Problem } from './bits'
 import { inRoot, useActivity, useDrafts } from './state'
 
@@ -37,6 +37,7 @@ export function BrandPicker({ entry, kind }: { entry: ProfileEntry; kind: BrandK
     <div className="row" style={{ gap: 12 }}>
       {kind === 'avatar' && <Avatar entry={entry} size={56} />}
       <div className="col grow" style={{ gap: 2 }}><h3>{t.title}</h3><span className="muted">{profile[kind] ? 'Gespeichert' : 'Noch keiner gewählt'}</span></div>
+      {profile[kind] && <Button icon="folder-open" onClick={() => void invoke('app.revealPath', inRoot(root, profile[kind]))}>Im {fileManager()} zeigen</Button>}
       <Button onClick={() => void own()}>Eigenes Bild</Button>
     </div>
     {kind === 'banner' && profile.banner && <Picture className="shorts-banner" path={inRoot(root, profile.banner)} alt="Banner" />}

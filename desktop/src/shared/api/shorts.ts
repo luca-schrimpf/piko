@@ -42,8 +42,15 @@ export const CHANNEL_TYPES: ChannelInfo[] = [
 export const channelInfo = (t: ChannelType): ChannelInfo => CHANNEL_TYPES.find((c) => c.id === t) ?? CHANNEL_TYPES[0]
 
 /** `look` may be empty. `images`: reference pictures, relative to the profile's folder; absolute until the profile is saved. */
-export interface Figure { name: string; look: string; character: string; images: string[]; /** Piko voice; '' = the narrator speaks for it. */ voice: string; voiceDescription: string }
-export const blankFigure = (images: string[] = []): Figure => ({ name: '', look: '', character: '', images, voice: '', voiceDescription: '' })
+export interface Figure { name: string; look: string; character: string; images: string[]; /** Piko voice; '' = the narrator speaks for it. */ voice: string; voiceDescription: string
+  /** Serif subtitles only: '' = white, 'yellow' = pale yellow, 'top' = white at the top (a voice from off screen). */
+  caption: CaptionPlace }
+export const CAPTION_PLACES = ['', 'yellow', 'top'] as const
+export type CaptionPlace = (typeof CAPTION_PLACES)[number]
+/** How Piko's own subtitles look: 'bold' with the stressed word orange, 'serif' like a film, one color per speaker. */
+export const CAPTION_LOOKS = ['bold', 'serif'] as const
+export type CaptionLook = (typeof CAPTION_LOOKS)[number]
+export const blankFigure = (images: string[] = []): Figure => ({ name: '', look: '', character: '', images, voice: '', voiceDescription: '', caption: '' })
 /** The figures with a voice of their own, as a video's cast. */
 export const figureCast = (figures: Figure[]): { speaker: string; voice: string; voiceDescription: string }[] =>
   figures.filter((f) => f.name.trim() && f.voice).map((f) => ({ speaker: f.name, voice: f.voice, voiceDescription: f.voiceDescription }))
@@ -75,6 +82,7 @@ export interface ProfileFields {
   styleId: string
   /** The style drawn in 2D, or as 3D with Blender or Three.js. */
   renderer: RenderKind
+  captionLook: CaptionLook
   lengthMin: number
   lengthMax: number
 }
@@ -119,7 +127,7 @@ export interface ImageAccess { installed: boolean; chatgpt: boolean }
 
 export const blankFields = (): ProfileFields => ({
   name: '', handle: '', platforms: ['tiktok'], type: 'comedy', goal: 'earn', language: 'de-DE', topic: '', audience: '', tone: '', bio: '',
-  figures: [], styleId: 'stickman-a4', renderer: 'animation', ...defaultLength('earn', ['tiktok'])
+  figures: [], styleId: 'stickman-a4', renderer: 'animation', captionLook: 'bold', ...defaultLength('earn', ['tiktok'])
 })
 
 /** TikTok pays from one minute on; a little more keeps a cut from falling below it. */
@@ -181,6 +189,7 @@ export function normalizeFields(raw: unknown, base: ProfileFields = blankFields(
   // Files from before several figures have one under "figure".
   const figures = (Array.isArray(r.figures) ? r.figures : [r.figure]).filter((f): f is Record<string, unknown> => !!f && typeof f === 'object' && !!text(f.name, 60)).slice(0, FIGURE_LIMIT)
     .map((f): Figure => ({ name: text(f.name, 60), look: text(f.look), character: text(f.character), voice: text(f.voice, 300), voiceDescription: text(f.voiceDescription),
+      caption: oneOf(f.caption, CAPTION_PLACES, ''),
       images: (Array.isArray(f.images) ? f.images : []).filter((i): i is string => typeof i === 'string' && !!i).slice(0, FIGURE_IMAGE_LIMIT) }))
   const chosen = platforms.length ? platforms : base.platforms
   const length = defaultLength(goal, chosen)
@@ -190,6 +199,7 @@ export function normalizeFields(raw: unknown, base: ProfileFields = blankFields(
     type: oneOf(r.type, CHANNEL_TYPES.map((c) => c.id), base.type), goal,
     language: findLanguage(text(r.language) || base.language).id, topic: text(r.topic, 6000), audience: text(r.audience), tone: text(r.tone), bio: text(r.bio, 1000),
     figures, styleId: isOwnStyle(text(r.styleId)) || findStyle(text(r.styleId)) ? text(r.styleId) : base.styleId, renderer: oneOf(r.renderer, RENDER_KINDS, base.renderer),
+    captionLook: oneOf(r.captionLook, CAPTION_LOOKS, base.captionLook),
     lengthMin: Math.min(a, b), lengthMax: Math.max(a, b)
   }
 }

@@ -11,6 +11,6 @@ Zurück: [[Piko]]
 
 **Updates:** Prüfung kurz nach Start und alle 4 Stunden. Windows und Developer-ID-Macs: „Aktualisieren & neu starten“. Ad-hoc-signierte Macs: Release öffnen, DMG manuell installieren.
 
-**Offen:** privates Repo → Kollegen brauchen Zugriff oder `githubUpdateToken`; Empfehlung ein öffentliches Releases-Repo. Windows unsigniert (SmartScreen-Warnung), Mac braucht Developer-ID für Auto-Update.
+**Offen:** Das Repo ist öffentlich (geprüft 22.12.2026). GitHub-Konto wegen Abrechnung gesperrt: Actions starten keine Jobs, v0.1.5 ist deshalb noch nicht veröffentlicht. Windows unsigniert (SmartScreen-Warnung), Mac braucht Developer-ID für Auto-Update.
 
 **Aktuelle Version:** 0.1.5 (`desktop/package.json`).
